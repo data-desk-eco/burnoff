@@ -188,6 +188,9 @@ A restart drops the requests in flight.
   VNF's (log r 0.88); nights caught 40% at 1-2 MW, 79% over 20 MW.
 - S3 reads: 6.4 MB a granule for a 0.1° site; deployed, Ras Laffan 0.5°
   for 90 days in 10.9 s cold, 2.0 s warm.
+- Export: with 9.6M cells in the store, 4 partitions to write peak at
+  1.8 GB in the service, against 3.8 GB (of its 4 GB) when `c` held every
+  cell; the same 106,260 cells either way.
 - Memory: six months of Permian hotspots (gcp, 1°) in one DuckDB on an
   eo1.large hold 422 MB after, against 824 MB with `malloc` for the jobs
   (peak about 1.1 GB either way, same time).

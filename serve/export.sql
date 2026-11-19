@@ -6,17 +6,30 @@
 -- scene's cell the store holds, so a run again changes nothing and a store
 -- lost and begun again takes nothing away. an empty store is seeded from it
 SET VARIABLE seed = (SELECT count(scene) = 0 FROM db.cells);
--- of each tile and sensing time its
--- newest processing (a reprocessing read after the first is kept, as a
--- request reads the newest), and nothing written unless every cell is one
--- of its square's 16 × 16. the hotspots are those of the cells read: a
--- request (hotspots.sql) commits a cell with its hotspots, so a hotspot
--- read after c whose cell is not in it came with a newer cell, left to the
--- next run
+CREATE OR REPLACE MACRO sensed(scene) AS
+  strptime(split_part(scene, '_', 3), '%Y%m%dT%H%M%S');
+CREATE OR REPLACE MACRO arc(t) AS TABLE
+FROM read_parquet(getvariable('arc') || '/' || t || '/*/*.parquet',
+                  union_by_name := true, hive_partitioning := true);
+-- of each tile and sensing time its newest processing (n: a reprocessing
+-- read after the first is kept, as a request reads the newest). the
+-- partitions (d) where the store holds one's cell the archive lacks under
+-- its v, found by keys alone, so a run holds the cells of those (c) and no
+-- more, the rest left unread and unwritten; and nothing written unless
+-- every cell is one of its square's 16 × 16. the hotspots are those of the
+-- cells read: a request (hotspots.sql) commits a cell with its hotspots, so
+-- a hotspot read after c whose cell is not in it came with a newer cell,
+-- left to the next run
+CREATE OR REPLACE TEMP TABLE n AS
+SELECT max(scene) AS scene FROM db.cells
+GROUP BY split_part(scene, '_', 6), split_part(scene, '_', 3);
+SET VARIABLE d = (SELECT coalesce(list(DISTINCT cell), [])
+  FROM (SELECT scene, i, j, v, cell FROM db.cells SEMI JOIN n USING (scene))
+  ANTI JOIN (SELECT scene, i, j, v FROM arc('observations'))
+  USING (scene, i, j, v));
 CREATE OR REPLACE TEMP TABLE c AS
-SELECT DISTINCT * EXCLUDE (tile, t) FROM db.cells
-QUALIFY scene = max(scene) OVER (PARTITION BY split_part(scene, '_', 6),
-                                              split_part(scene, '_', 3));
+SELECT DISTINCT * EXCLUDE (tile, t) FROM db.cells SEMI JOIN n USING (scene)
+WHERE list_contains(getvariable('d'), cell);
 CREATE OR REPLACE TEMP TABLE h AS
 SELECT DISTINCT * FROM db.hotspots SEMI JOIN c USING (scene, i, j);
 SELECT error('export: ' || count(*) || ' cells off their square')
@@ -27,18 +40,6 @@ FROM h JOIN c USING (scene, i, j)
 WHERE floor((h.x - c.sx) / 6400) <> i OR ceil((c.sy - h.y) / 6400) - 1 <> j
    OR h.x < c.sx OR h.x >= c.sx + 1e5 OR h.y <= c.sy - 1e5 OR h.y > c.sy
 HAVING count(*) > 0;
-
-CREATE OR REPLACE MACRO sensed(scene) AS
-  strptime(split_part(scene, '_', 3), '%Y%m%dT%H%M%S');
-CREATE OR REPLACE MACRO arc(t) AS TABLE
-FROM read_parquet(getvariable('arc') || '/' || t || '/*/*.parquet',
-                  union_by_name := true, hive_partitioning := true);
--- the partitions (d) where the store holds a scene's cell the archive lacks
--- under its v, the rest left unread and unwritten
-SET VARIABLE d = (SELECT coalesce(list(DISTINCT cell), []) FROM c
-  ANTI JOIN (SELECT scene, i, j, v FROM arc('observations'))
-  USING (scene, i, j, v));
-DELETE FROM c WHERE NOT list_contains(getvariable('d'), cell);
 -- the archive's rows of those, bar the scenes' cells the store holds
 CREATE OR REPLACE MACRO kept(t) AS TABLE
 FROM arc(t) ANTI JOIN c USING (scene, i, j)
