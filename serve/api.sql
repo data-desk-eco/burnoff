@@ -125,9 +125,14 @@ FROM (SELECT * EXCLUDE (v) FROM db.s3_hotspots
 CREATE TABLE cfg AS
 SELECT getenv('KEY') AS k, getenv('V') AS v, getenv('V3') AS v3;
 SELECT error('KEY unset or short') FROM cfg WHERE coalesce(len(k), 0) < 16;
+-- quack keeps a client's session open, and with it the temp tables of each
+-- request it made: answer.sql's `-- drops` drops them
 CREATE TABLE api AS
-SELECT f, any_value(days) AS days, string_agg(content, chr(10) ORDER BY o)
-         AS body
+SELECT f, days, replace(body, '-- drops', (SELECT string_agg(DISTINCT
+         'DROP TABLE temp.' || t || ';', ' ') FROM unnest(
+         regexp_extract_all(body, 'TEMP TABLE (\w+)', 1)) u(t))) AS body
+FROM (SELECT f, any_value(days) AS days,
+             string_agg(content, chr(10) ORDER BY o) AS body
 FROM (SELECT parse_filename(filename, true) AS n, content
       FROM read_text('*.sql')),
      (VALUES ('s2_hotspots', '', 'geojson', 8), ('s2_sites', '', 'sites', 8),
@@ -135,7 +140,7 @@ FROM (SELECT parse_filename(filename, true) AS n, content
              ('s3_sites', 's3', 'sites', 3)) a(f, p, l, days),
      LATERAL (SELECT list_position(list_transform(['args', 'hotspots',
        'box', l], lambda x: p || x) || ['answer'], n) AS o)
-WHERE o IS NOT NULL GROUP BY f;
+WHERE o IS NOT NULL GROUP BY f);
 CREATE MACRO call(q) AS regexp_extract(q,
   '^FROM (s[23]_hotspots|s[23]_sites)\(' ||
   '([-0-9.]+), ?([-0-9.]+), ?([-0-9.]+), ?([-0-9.]+)' ||

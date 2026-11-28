@@ -124,7 +124,14 @@ A restart drops the requests in flight.
   `box.sql`, then `geojson.sql` or `sites.sql`; the `s3_` forms run the
   `s3*.sql` equivalents. A script after `admin <key>` (`q`, the key in
   the `burnoff` credential) runs as it is; anything else is refused. Macros
-  live in `api.sql`; per-request tables are `CREATE OR REPLACE TEMP`.
+  live in `api.sql`; per-request tables are `CREATE OR REPLACE TEMP`,
+  and `answer.sql` drops them (`-- drops`, which `api.sql` fills from the
+  scripts) before it gives the answer, from `db.answers`. Quack never
+  closes a browser client's connection (duckdb-wasm's, from aerial): on
+  28 november the service held 5,019, one a request since its restart on
+  the 19th, with 8 GB of their temp tables, so the export ran out of
+  memory each hour from 13:00. The connections still stay open, but they
+  hold nothing.
 - Cells come from the store, else one `s2_detect` of those missing; new
   cells and their hotspots are added in one transaction, marked with the
   detector's digest `v`.
