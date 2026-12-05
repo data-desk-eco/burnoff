@@ -123,7 +123,10 @@ A restart drops the requests in flight.
   `FROM s2_hotspots(...)` or `s2_sites(...)` runs `args.sql`, `hotspots.sql`,
   `box.sql`, then `geojson.sql` or `sites.sql`; the `s3_` forms run the
   `s3*.sql` equivalents. A script after `admin <key>` (`q`, the key in
-  the `burnoff` credential) runs as it is; anything else is refused. Macros
+  the `burnoff` credential) runs as it is; anything else goes to the
+  archive's service (`archive.sql`, data-desk's `archive.service`, on
+  localhost:9496), which runs it if it is a select, held to the public
+  bucket and 2 GB, and the rows come back through the gate. Macros
   live in `api.sql`; per-request tables are `CREATE OR REPLACE TEMP`,
   and `answer.sql` drops them (`-- drops`, which `api.sql` fills from the
   scripts) before it gives the answer, from `db.answers`. Quack never

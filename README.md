@@ -42,6 +42,22 @@ to read, while cached areas usually return in under a second. A repeated
 query returns the stored answer until new observations are read near its
 box, or, for windows that end in the last week, for up to an hour.
 
+### The archive
+
+The same address answers any other query that only reads, over the tables of
+the [Data Desk archive](https://github.com/data-desk-eco/data-desk/blob/main/docs/archive/README.md):
+one view for each table, across its providers.
+
+```sql
+FROM quack_query('quack:dev.datadesk.eco:443',
+  'FROM flares SELECT country, count(*) AS sites GROUP BY ALL ORDER BY 2 DESC LIMIT 5',
+  token := 'burnoff');
+```
+
+A second DuckDB runs these queries, held to 2 GB and to the public bucket.
+It refuses a statement that is not a `SELECT`. `FROM prompt` gives its notes
+on the tables, for a model that writes the queries.
+
 ### Hotspots
 
 Both `*_hotspots` queries return a GeoJSON feature collection with

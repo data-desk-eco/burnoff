@@ -119,7 +119,8 @@ FROM (SELECT * EXCLUDE (v) FROM db.s3_hotspots
 -- sites.sql, over those, or of s3_hotspots or s3_sites, run as s3args.sql,
 -- s3hotspots.sql, s3box.sql and s3geojson.sql or s3sites.sql, then
 -- answer.sql; or, where the store keeps its answer fresh, that answer
--- alone; anything else refused. days: how long a window's end goes on
+-- alone; anything else goes to the archive's service (archive.sql), which
+-- runs it if it only reads, and its rows come back through here. days: how long a window's end goes on
 -- gaining products (index.sh lists a week again, s3hotspots.sql searches 3
 -- days again)
 CREATE TABLE cfg AS
@@ -187,4 +188,6 @@ SET VARIABLE t0 = DATE ''%s''; SET VARIABLE t1 = DATE ''%s'';
       FROM (SELECT day(c.a, current_date - 90) AS t0,
                    day(c.b, current_date) AS t1,
                    if(c.f[:2] = 's3', v3, v) AS v FROM cfg)) r
-    WHERE api.f = c.f) END;
+    WHERE api.f = c.f)
+  ELSE 'FROM quack_query(''quack:localhost:9496'', '''
+    || replace(q, '''', '''''') || ''', token := ''archive'')' END;
