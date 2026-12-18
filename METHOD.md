@@ -91,13 +91,14 @@ west, where its Sentinel-2 tiles are (Balhaf). One set of settings for
 every view, all in `src/lattice/blocks.c`; only the deviation veto and
 the lights cut follow from the view's own rasters.
 
-**Seeds:**
+**Views:**
 
-- A VIIRS Nightfire site (steel, coke, slag, cement, coal, landfill and
-  like classes left out), a Sentinel-2 flare or an oil and gas methane
-  plume (Carbon Mapper, IMEO, Google) within 2 km
-- A view with no seed reads no imagery. This rule keeps steel works,
-  cities and ports out
+- A build takes a position and a width and reads no seeds. The archive
+  run (data-desk's `fetch/lattice`) builds only the 0.045° cells with a
+  seed within 2 km: a VIIRS Nightfire site (steel, coke, slag, cement,
+  coal, landfill and like classes left out), a Sentinel-2 flare or an oil
+  and gas methane plume (Carbon Mapper, IMEO, Google). This rule keeps
+  steel works, cities and ports out
 
 **Radar score:**
 
@@ -137,8 +138,12 @@ the lights cut follow from the view's own rasters.
 - Lit: Landsat night pan mean (each scene less its median, coldest 40%
   dropped), 60 m Gaussian, over the land median plus 4σ of its lower
   half. No night scene (Balhaf), no lit regions
-- Catalogue outlines never enter the build; a GEM point within 300 m
-  names a polygon as a candidate
+- Catalogue outlines and points never enter the build. data-desk's
+  `facilities` model matches a polygon to a facility or makes it one
+- Each polygon has its provenance: `model` (`lattice-` and the
+  extension's version), `radar_from` and `radar_to` (the first and last
+  Sentinel-1 dates), `optical_dates` (the Sentinel-2 dates) and `drawn`
+  (the build date)
 
 **Facility of a hotspot:**
 

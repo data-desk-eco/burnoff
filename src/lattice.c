@@ -90,26 +90,22 @@ static int put(view *j, const char *f, const void *p, size_t n) {
   return ok && !rename(tmp, at(j, f));
 }
 
-static int list(view *j, const char *f, const char *q, const char *opt) {
+static int list(view *j, const char *f, const char *q) {
   char c[2048];
-  snprintf(c, sizeof c, "COPY (FROM %s) TO '%s' (%s)", q, at(j, f), opt);
+  snprintf(c, sizeof c, "COPY (FROM %s) TO '%s' (FORMAT csv, HEADER false, "
+           "QUOTE '', DELIMITER '|')", q, at(j, f));
   return size(j, f) || sql(j, c, 0);
 }
 
-static int lists(view *j, double lon, double lat, int n) {
-  char box[64], area[64], q[5][128], **g = j->grid + 1;
-  const char *f[] = {"seeds.csv", "points.csv", "s1.tsv", "nl.tsv",
-                     "scenes.json"},
-             *raw = "FORMAT csv, HEADER false, QUOTE '', DELIMITER '|'";
+static int lists(view *j, double lon, double lat) {
+  char box[64], q[3][128], **g = j->grid + 1;
+  const char *f[] = {"s1.tsv", "nl.tsv", "scenes.json"};
   snprintf(box, 64, "%.8f, %.8f, %s", lon, lat, g[3]);
-  snprintf(area, 64, "'EPSG:%s', %s, %s, %s", g[0], g[1], g[2], g[3]);
-  snprintf(q[0], 128, "lattice_seeds(%s)", area);
-  snprintf(q[1], 128, "lattice_points(%s)", area);
-  snprintf(q[2], 128, "lattice_s1(%s)", box);
-  snprintf(q[3], 128, "lattice_nl(%s)", box);
-  snprintf(q[4], 128, "lattice_s2(%s, 'EPSG:%s', 8)", box, g[0]);
-  for (int i = 0; i < n; i++)
-    if (!list(j, f[i], q[i], i < 2 ? "HEADER" : raw)) return 0;
+  snprintf(q[0], 128, "lattice_s1(%s)", box);
+  snprintf(q[1], 128, "lattice_nl(%s)", box);
+  snprintf(q[2], 128, "lattice_s2(%s, 'EPSG:%s', 8)", box, g[0]);
+  for (int i = 0; i < 3; i++)
+    if (!list(j, f[i], q[i])) return 0;
   return 1;
 }
 
@@ -133,19 +129,10 @@ static int assemble(view *j, char *name) {
 }
 
 static int stages(view *j, char *name, double lon, double lat) {
-  static const char none[] = "{\"type\":\"FeatureCollection\",\"features\":[]}";
   char *bl[] = {"blocks", name, 0};
   int g[5];
   for (int i = 0; i < 5; i++) g[i] = atoi(j->grid[i + 1]);
-  if (!lists(j, lon, lat, 2)) return 0;
-  FILE *s = fopen(at(j, "seeds.csv"), "r");
-  int seeds = 0;
-  for (int c; s && (c = fgetc(s)) != EOF && seeds < 2;) seeds += c == '\n';
-  if (s) fclose(s);
-  if (seeds < 2)
-    return put(j, "plants.geojson", none, sizeof none - 1) &&
-           put(j, "process.geojson", none, sizeof none - 1);
-  if (!lists(j, lon, lat, 5)) return 0;
+  if (!lists(j, lon, lat)) return 0;
   if (!size(j, "hell.f32") && !elevation(j)) return 0;
   if (!size(j, "vv.f32") && !(size(j, "s1.tsv") && radar_read(j->dir, g)))
     return fail(j, "radar");

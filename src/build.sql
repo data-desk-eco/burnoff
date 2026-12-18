@@ -1,9 +1,5 @@
 INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial;
-INSTALL h3 FROM community; LOAD h3;
 SET TimeZone = 'UTC';
-CREATE OR REPLACE SECRET lattice_archive (TYPE s3, PROVIDER config,
-  KEY_ID '', SECRET '', REGION 'WAW3-2', ENDPOINT 's3.WAW3-2.cloudferro.com',
-  URL_STYLE 'path', SCOPE 's3://data-desk-archive');
 CREATE OR REPLACE TEMP MACRO lattice_box(lon, lat, w, k) AS printf(
   '%f,%f,%f,%f',
   lon - w * k / 111320 / cos(radians(lat)), lat - w * k / 111320,
@@ -74,60 +70,6 @@ CREATE OR REPLACE TEMP MACRO lattice_s2(lon, lat, w, crs, n) AS TABLE
     || ']' line
   FROM (FROM g WHERE a = (SELECT max(a) FROM g) ORDER BY c, d LIMIT n);
 
-CREATE OR REPLACE TEMP MACRO lattice_archive(t) AS
-  'https://s3.WAW3-2.cloudferro.com/data-desk-archive/' || t
-  || '/data.parquet';
-CREATE OR REPLACE TEMP MACRO lattice_area(crs, x0, ytop, w, m) AS ST_Transform(
-  ST_MakeEnvelope(x0 - m, ytop - 10 * w - m, x0 + 10 * w + m, ytop + m), crs,
-  'EPSG:4326', always_xy := true);
-CREATE OR REPLACE TEMP MACRO lattice_cells(g) AS
-  h3_polygon_wkt_to_cells_experimental_string(ST_AsText(g), 'overlap', 1);
-
-CREATE OR REPLACE TEMP MACRO lattice_seeds(crs, x0, ytop, w) AS TABLE
-  WITH b AS (
-    SELECT ST_XMin(g) w0, ST_XMax(g) e0, ST_YMin(g) s0, ST_YMax(g) n0,
-      lattice_cells(g) cells
-    FROM (SELECT lattice_area(crs, x0, ytop, w, 2000) g)),
-  s AS (
-    SELECT 'viirs' src, coalesce(detail, '') detail, active_days n, lon, lat
-    FROM read_parquet(lattice_archive('eog/flares')), b
-    WHERE lon BETWEEN w0 AND e0 AND lat BETWEEN s0 AND n0
-      AND NOT regexp_matches(coalesce(detail, ''), '(metal|steel|coke|slag|'
-        || 'cement|sawmill|coal|landfill|greenhouse|unique|waste|brick|'
-        || 'biomass|food|copper|gold|lead|uranium)')
-    UNION ALL SELECT 's2', '', active_days, lon, lat
-    FROM read_parquet(lattice_archive('data-desk/flares')), b
-    WHERE lon BETWEEN w0 AND e0 AND lat BETWEEN s0 AND n0
-    UNION ALL SELECT 'plume', provider, count(*), avg(lon), avg(lat)
-    FROM read_parquet(list_transform(['carbon-mapper', 'imeo', 'google'],
-      lambda p: 's3://data-desk-archive/' || p
-        || '/detections/**/data.parquet'), union_by_name := true) d, b
-    WHERE list_contains(cells, d.cell)
-      AND lon BETWEEN w0 AND e0 AND lat BETWEEN s0 AND n0
-      AND coalesce(valid, true) AND coalesce(sector, 'og') = 'og'
-    GROUP BY provider, round(lon, 3), round(lat, 3))
-  SELECT s.*, round((ST_X(p) - x0) / 10, 1) col,
-    round((ytop - ST_Y(p)) / 10, 1) row
-  FROM s, LATERAL (SELECT ST_Transform(ST_Point(s.lon, s.lat), 'EPSG:4326',
-    crs, always_xy := true) p)
-  ORDER BY src, s.lon, s.lat;
-
-CREATE OR REPLACE TEMP MACRO lattice_points(crs, x0, ytop, w) AS TABLE
-  WITH b AS (SELECT g, lattice_cells(g) cells
-    FROM (SELECT lattice_area(crs, x0, ytop, w, 1500) g)),
-  p AS (
-    SELECT id, name, kind, lon, lat, operator, status
-    FROM read_parquet('s3://data-desk-archive/gem/infrastructure/**/'
-      || 'data.parquet'), b
-    WHERE list_contains(cells, cell) AND lon BETWEEN ST_XMin(g) AND ST_XMax(g)
-      AND lat BETWEEN ST_YMin(g) AND ST_YMax(g)),
-  ids AS (
-    SELECT id facility_id, unnest(sources) source_id
-    FROM read_parquet(lattice_archive('data-desk/facilities'))
-    WHERE sector = 'oil_gas')
-  SELECT p.*, facility_id FROM p LEFT JOIN ids ON p.id = source_id
-  ORDER BY p.id;
-
 CREATE OR REPLACE TEMP MACRO lattice_assemble(vn, d) AS TABLE
   WITH v AS (
     SELECT crs, x0, ytop, w, h FROM read_csv(d || 'views.csv', header := true)
@@ -140,25 +82,6 @@ CREATE OR REPLACE TEMP MACRO lattice_assemble(vn, d) AS TABLE
       FROM (SELECT unnest((content::JSON->'features')::JSON[]) f
         FROM read_text(d || 'plants.geojson')), v)
     WHERE p->>'kind' = 'plant'),
-  q AS (
-    SELECT row_number() OVER () i, q.*, coalesce(facility_id, '') key,
-      kind IN ('lng_terminal', 'gas_terminal', 'processing_plant', 'refinery')
-        target,
-      ST_Transform(ST_Point(lon, lat), 'EPSG:4326', crs, always_xy := true) g
-    FROM read_csv(d || 'points.csv', header := true, all_varchar := true,
-      columns := {'id': 'VARCHAR', 'name': 'VARCHAR', 'kind': 'VARCHAR',
-        'lon': 'DOUBLE', 'lat': 'DOUBLE', 'operator': 'VARCHAR',
-        'status': 'VARCHAR', 'facility_id': 'VARCHAR'}) q, v
-    WHERE kind IN ('lng_terminal', 'gas_terminal', 'processing_plant',
-        'refinery', 'power_plant', 'steel_plant', 'cement_plant',
-        'chemical_plant', 'fertiliser_plant', 'smelter')
-      AND coalesce(status, '') NOT IN ('cancelled', 'proposed', 'retired')),
-  pt AS (
-    SELECT q.i, any_value(q.id) id, any_value(q.name) name,
-      any_value(q.kind) kind, any_value(q.operator) operator,
-      any_value(q.key) key, any_value(q.target) target, any_value(q.g) g,
-      arg_min(b.plant, [ST_Distance(q.g, b.g), b.id]) plant
-    FROM q, b GROUP BY q.i HAVING min(ST_Distance(q.g, b.g)) <= 300),
   c AS (FROM read_csv(d || 'grid.csv', header := true, columns := {
     'body': 'INT', 'u': 'INT', 'v': 'INT', 'east': 'DOUBLE',
     'north': 'DOUBLE', 'angle': 'DOUBLE', 'step': 'DOUBLE'})),
@@ -173,16 +96,6 @@ CREATE OR REPLACE TEMP MACRO lattice_assemble(vn, d) AS TABLE
         ORDER BY ST_YMin(u.g), ST_XMin(u.g)) k,
       ST_Affine(u.g, t[3], -t[4], -t[4], -t[3], t[1], t[2]) g
     FROM u JOIN b ON b.id = u.body),
-  m AS (
-    SELECT p.body, p.k, any_value(p.plant) plant, any_value(p.angle) angle,
-      any_value(p.g) g,
-      list_sort(list_distinct(list(pt.id))) sources,
-      list_sort(list_distinct(list(pt.name) FILTER (NOT pt.target))) nearby,
-      min(ST_Distance(p.g, pt.g)) FILTER (pt.target) best,
-      count(DISTINCT if(pt.key = '', pt.id, pt.key)) FILTER (pt.target) > 1
-        multiple,
-      arg_max(pt, pt.i) FILTER (pt.target) one
-    FROM p LEFT JOIN pt ON pt.plant = p.plant GROUP BY p.body, p.k),
   o AS (
     SELECT a.body, a.k, list_sort(list(vn || '/' || x.body || '/' || x.k))
       overlap_ids
@@ -193,27 +106,32 @@ CREATE OR REPLACE TEMP MACRO lattice_assemble(vn, d) AS TABLE
     SELECT bool_and(ST_Area(ST_SymDifference(j, b.g))
         <= ST_Perimeter(b.g) * .02) ok
     FROM (SELECT body, ST_Union_Agg(g) j FROM p GROUP BY body)
-      JOIN b ON b.id = body)
+      JOIN b ON b.id = body),
+  r AS (
+    SELECT min(t) radar_from, max(t) radar_to
+    FROM (SELECT strptime(column1::VARCHAR, '%Y%m%d')::DATE t
+      FROM read_csv(d || 's1.tsv', delim := '\t', header := false))),
+  s AS (
+    SELECT list_sort(list_distinct(flatten(list(list_transform(
+      (x->'parts')::JSON[], lambda q: (q->>'date')::DATE))))) optical_dates
+    FROM (SELECT unnest(content::JSON::JSON[]) x
+      FROM read_text(d || 'scenes.json'))),
+  e AS (
+    SELECT 'lattice-' || extension_version model FROM duckdb_extensions()
+    WHERE extension_name = 'burnoff')
   SELECT '{"type":"FeatureCollection","features":[' || coalesce(string_agg(
       json_object('type', 'Feature', 'properties', json_object(
-        'id', vn || '/' || m.body || '/' || m.k, 'body', m.body,
-        'plant', plant, 'unit', NULL, 'angle', angle,
-        'ha', round(ST_Area(g) / 10) / 1000, 'method', 'lattice',
+        'id', vn || '/' || p.body || '/' || p.k, 'body', p.body,
+        'plant', plant, 'angle', angle,
+        'ha', round(ST_Area(g) / 10) / 1000, 'model', model,
         'edge', ST_XMin(g) < x0 + 25 OR ST_YMin(g) < ytop - h * 10 + 25
           OR ST_XMax(g) > x0 + w * 10 - 25 OR ST_YMax(g) > ytop - 25,
-        'match', CASE WHEN len(nearby) > 0 THEN if(one IS NULL, 'other',
-            'mixed') WHEN multiple THEN 'ambiguous' WHEN one IS NOT NULL
-            THEN 'candidate' ELSE 'unmatched' END,
-        'distance_m', if(one IS NULL, NULL, round(best * 10) / 10),
-        'candidate_id', if(multiple, NULL, nullif(one.key, '')),
-        'name', if(multiple, NULL, one.name),
-        'kind', if(multiple, NULL, one.kind),
-        'operator', if(multiple, NULL, one.operator),
-        'sources', coalesce(sources, []), 'nearby', coalesce(nearby, []),
-        'overlap_ids', coalesce(overlap_ids, [])),
+        'overlap_ids', coalesce(overlap_ids, []),
+        'radar_from', radar_from, 'radar_to', radar_to,
+        'optical_dates', optical_dates, 'drawn', current_date),
       'geometry', ST_AsGeoJSON(ST_Transform(g, crs, 'EPSG:4326',
-        always_xy := true)))::VARCHAR, ',' ORDER BY m.body, m.k), '')
+        always_xy := true)))::VARCHAR, ',' ORDER BY p.body, p.k), '')
     || ']}' geojson
-  FROM m LEFT JOIN o USING (body, k), v
+  FROM p LEFT JOIN o USING (body, k), v, r, s, e
   WHERE (SELECT coalesce(bool_and(ok), true) FROM z)
     OR error('process parts do not cover their plant');

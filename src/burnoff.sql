@@ -166,21 +166,16 @@ coalesce(nullif(getenv('LATTICE_VIEWS'), ''), 'views') || '/'
 create or replace macro lattice_parts(t) as list_transform(
   (t::json -> 'features')::json[], lambda f: {
     id: f -> 'properties' ->> 'id',
-    candidate_id: f -> 'properties' ->> 'candidate_id',
-    name: f -> 'properties' ->> 'name', kind: f -> 'properties' ->> 'kind',
-    operator: f -> 'properties' ->> 'operator',
-    method: f -> 'properties' ->> 'method',
-    match_status: f -> 'properties' ->> 'match',
-    plant: (f -> 'properties' -> 'plant')::int,
-    body: (f -> 'properties' -> 'body')::int,
-    unit: (f -> 'properties' -> 'unit')::int,
-    angle: (f -> 'properties' -> 'angle')::double,
     hectares: (f -> 'properties' -> 'ha')::double,
+    lat: ST_Y(ST_Centroid(ST_GeomFromGeoJSON(f -> 'geometry'))),
+    lon: ST_X(ST_Centroid(ST_GeomFromGeoJSON(f -> 'geometry'))),
     edge: (f -> 'properties' -> 'edge')::boolean,
-    distance_m: (f -> 'properties' -> 'distance_m')::double,
-    nearby: (f -> 'properties' -> 'nearby')::varchar[],
-    sources: (f -> 'properties' -> 'sources')::varchar[],
     overlap_ids: (f -> 'properties' -> 'overlap_ids')::varchar[],
+    model: f -> 'properties' ->> 'model',
+    radar_from: (f -> 'properties' ->> 'radar_from')::date,
+    radar_to: (f -> 'properties' ->> 'radar_to')::date,
+    optical_dates: (f -> 'properties' -> 'optical_dates')::date[],
+    drawn: (f -> 'properties' ->> 'drawn')::date,
     geometry: ST_GeomFromGeoJSON(f -> 'geometry')});
 
 create or replace macro lattice_process(x, y, km := 8) as table
@@ -246,17 +241,16 @@ p as (
                                                        'process.geojson'))) f
   from t where b.error is null or error(b.view || ': ' || b.error))
 select view, unnest(f)
-from p, lateral (select ST_Centroid(f.geometry) c)
-where floor(ST_Y(c) / .045) = i
-  and floor(ST_X(c) / (.045 / cos(radians((i + .5) * .045)))) = j
+from p
+where floor(f['lat'] / .045) = i
+  and floor(f['lon'] / (.045 / cos(radians((i + .5) * .045)))) = j
   and ST_Intersects(f.geometry, ST_MakeEnvelope(w, s, e, n))
 order by view, f.id;
 
 create or replace macro facility_join(points, polygons, d := 500) as table
 with p as (select row_number() over () i_, * from query_table(points)),
 m as (
-  select i_, arg_min({id: f.id, candidate_id: f.candidate_id, name: f.name,
-                      kind: f.kind, distance_m: round(x, 1)}, x) facility
+  select i_, arg_min({id: f.id, distance_m: round(x, 1)}, x) facility
   from p join query_table(polygons) f
     on ST_Intersects(f.geometry, ST_MakeEnvelope(
          p.lon - 1.1 * d / 111320 / cos(radians(p.lat)),

@@ -21,9 +21,11 @@ that the extension loads, offline.
   `facilities`, `facility_join`).
 - `src/lattice.c`: `lattice_grid`, `lattice_build` and `lattice_read`; a
   build's stages, on a second connection, one build at a time.
-  `src/build.sql` is its plan, run before each build: scene lists, seeds,
-  catalogue points and `lattice_assemble` (process polygons in spatial
-  SQL, which replaced lattice's GEOS `process`).
+  `src/build.sql` is its plan, run before each build: scene lists and
+  `lattice_assemble` (process polygons in spatial SQL, which replaced
+  lattice's GEOS `process`, with their provenance). A build reads no
+  seeds and no catalogue: data-desk's `fetch/lattice` chooses the views,
+  and its `facilities` model matches the polygons.
 - `src/dem.c`: `dem_window`, the elevation of a view on the host's
   workers (Copernicus DEM COG tiles and the EGM96 geoid). `src/night.c`:
   the Landsat night stack (`lights*.f32`, `swir_n.f32`), one band file a
@@ -147,9 +149,10 @@ grid:
   for no data: `vv`, `vh` (lowest orbit mean, dB), `sd` (highest orbit
   deviation of VV), `norb`, `ndvi`, `water`, `s2` (the field for the
   angle), `lights`, `lights_n`, `lights_se`, `swir_n`, `sdr`, `b02` to
-  `b08`, as `LAYER.f32`. `seeds.csv` (`src,detail,n,lon,lat,col,row`).
-- Results: `process.geojson` (read by `lattice_process`), `grid.csv`,
-  `plants.geojson` (WGS 84; `id`, `plant`, `ha`, `angle`), `score.f32`
+  `b08`, as `LAYER.f32`.
+- Results: `process.geojson` (read by `lattice_process`, each polygon
+  with `model`, `radar_from`, `radar_to`, `optical_dates` and `drawn`),
+  `grid.csv`, `plants.geojson` (WGS 84; `id`, `plant`, `ha`, `angle`), `score.f32`
   and the logs `blocks.log`, `s1.log`.
 
 On the data desk host, run a build as a bounded unit, never beside the

@@ -94,12 +94,12 @@ the flare.
 
 `facilities` returns one `facility` feature for each process polygon in
 the box, a union of 50 m cells on the plant's own grid (lattice; see
-[`METHOD.md`](METHOD.md)). Properties include
-`id`, `candidate_id`, `name`, `facility_kind`, `operator`, `match`,
-`hectares` and `edge` (the polygon reaches the edge of its view). The
-name and kind are a candidate from the GEM catalogue within 300 m, for
-review. An area read for the first time takes several minutes for each
-5 km cell that has a flare or plume seed.
+[`METHOD.md`](METHOD.md)). Properties are
+`id`, `view`, `hectares`, `edge` (the polygon reaches the edge of its
+view), `overlap_ids` and the provenance: `model`, `radar_from`,
+`radar_to`, `optical_dates` and `drawn`. An area read for the first time
+takes several minutes for each 5 km cell. The archive keeps the polygons
+as `data-desk/source/lattice` and in `data-desk/facilities`.
 
 The service runs beside Copernicus eodata in CloudFerro's WAW3-2 region.
 The service SQL is in [`serve/`](serve/), and `make serve` builds what it
@@ -194,7 +194,7 @@ the nights seen by VIIRS Nightfire at 2–3 MW, and few below 1 MW.
 
 | Function | Returns |
 | --- | --- |
-| `facilities(w, s, e, n, km := 8)` | One row per process polygon in a lon/lat box |
+| `facilities(w, s, e, n, km := 8)` | One row per process polygon in a lon/lat box: `view`, `id`, `hectares`, `lat`, `lon`, `edge`, `overlap_ids`, `model`, `radar_from`, `radar_to`, `optical_dates`, `drawn`, `geometry` |
 | `facility_join(points, polygons, d := 500)` | Each row of the table `points` (with `lon` and `lat`) and `facility`, its nearest polygon of the table `polygons` within `d` metres (`distance_m` is 0 inside) |
 | `lattice_build(lon, lat, km)` | Builds one square view (1–16 km) and gives its `view` and `error` |
 | `lattice_process(lon, lat, km := 8)` | The polygons of a built view |
@@ -202,8 +202,8 @@ the nights seen by VIIRS Nightfire at 2–3 MW, and few below 1 MW.
 
 `facilities` covers the box with views on a fixed 0.045° grid (about
 5 km), each 8 km wide, builds or reuses each, and keeps each polygon in
-the view whose cell holds its centroid. A cell with no flare or plume seed
-within 2 km reads no imagery. Views are kept in `LATTICE_VIEWS` (default
+the view whose cell holds its centroid. Every cell is built: choose the
+box. Views are kept in `LATTICE_VIEWS` (default
 `views/` in the working directory), so a second query of the same area
 reads nothing again. To attach hotspots to their facilities:
 
@@ -211,7 +211,7 @@ reads nothing again. To attach hotspots to their facilities:
 CREATE TABLE f AS FROM facilities(31.70, 31.44, 31.80, 31.50);
 CREATE TABLE h AS FROM s2_hotspots(ST_MakeEnvelope(31.70, 31.44, 31.80, 31.50),
                                    '2025-05-01', t1 := '2025-06-30');
-SELECT scene, lon, lat, facility.id, facility.name, facility.distance_m
+SELECT scene, lon, lat, facility.id, facility.distance_m
 FROM facility_join('h', 'f', 500);
 ```
 

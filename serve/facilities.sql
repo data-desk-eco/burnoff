@@ -9,11 +9,9 @@ SELECT '{"type":"FeatureCollection","features":['
        || coalesce(string_agg(json_object('type', 'Feature',
             'geometry', ST_AsGeoJSON(geometry), 'properties', json_object(
             'kind', 'facility', 'id', id, 'view', view,
-            'candidate_id', candidate_id, 'name', name,
-            'facility_kind', kind, 'operator', operator,
-            'match', match_status, 'plant', plant, 'hectares', hectares,
-            'edge', edge, 'distance_m', distance_m, 'sources', sources,
-            'nearby', nearby, 'overlap_ids', overlap_ids))::VARCHAR, ','
+            'hectares', hectares, 'edge', edge, 'overlap_ids', overlap_ids,
+            'model', model, 'radar_from', radar_from, 'radar_to', radar_to,
+            'optical_dates', optical_dates, 'drawn', drawn))::VARCHAR, ','
             ORDER BY id), '')
        || ']}' AS geojson
 FROM facilities(getvariable('w'), getvariable('s'), getvariable('e'),
