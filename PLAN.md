@@ -91,15 +91,12 @@ cycle and needs no staging table.
 
 ## Hotspot attribution
 
-`source/facility_detections` gives each detection one facility: the
-nearest, then a compatible kind, then the smallest. A lattice outline that
-has a parent takes no detections: the rule does not use it as a
-candidate. It is a highlight only, and its parent site keeps all its
-detections. Thus the current joins do not change, and the flares of one
-plant do not split between a lattice outline and its site when a flare
-stack stands outside the process area. A lattice outline with no parent,
-at a plant that has no OSM or SAM outline, takes detections by the usual
-rule.
+No change. `source/facility_detections` gives each detection one
+facility: the nearest, then a compatible kind, then the smallest. A
+lattice outline is a facility like the others, so a detection inside a
+lattice outline and its parent site goes to the lattice outline. A flare
+stack outside the process area stays with the site. Totals for a site add
+its lattice outlines through `parent`.
 
 ## Before a bulk run
 
