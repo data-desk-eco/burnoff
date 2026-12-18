@@ -13,7 +13,7 @@ CREATE OR REPLACE TEMP MACRO lattice_stac(c, box, y0, y1, fields) AS TABLE
     lambda y: 'https://stac.dataspace.copernicus.eu/v1/search?collections=' || c
       || '&bbox=' || box || '&datetime=' || y || '-01-01T00:00:00Z/' || y
       || '-12-31T23:59:59Z&limit=1000&fields=' || fields),
-    union_by_name := true, maximum_object_size := 268435456);
+    union_by_name := true, maximum_object_size := 33554432);
 
 CREATE OR REPLACE TEMP MACRO lattice_s1(lon, lat, w) AS TABLE
   WITH s AS (
