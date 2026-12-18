@@ -42,7 +42,7 @@ ext/%.sql.h: src/%.sql
 	@mkdir -p ext
 	sed 's/\\/\\\\/g; s/"/\\"/g; s/.*/"&\\n"/' $< > $@
 
-ext/s1win ext/nlwin: LDLIBS += $(ZSTD)
+ext/s1win: LDLIBS += $(ZSTD)
 ext/%: src/lattice/%.c src/lattice/s3.h src/lattice/utm.h
 	@mkdir -p ext
 	$(CC) $(CFLAGS) -std=c11 $< -o $@ $(LDLIBS)

@@ -1,8 +1,9 @@
 # burnoff
 
 Hotspot detection for the Data Desk [Aerial](https://github.com/data-desk-eco/aerial)
-map: Sentinel-2 by day and Sentinel-3 by night. Available as a hosted server
-and a DuckDB extension. Both detectors read only the parts of the source
+map: Sentinel-2 by day and Sentinel-3 by night, and the process areas of
+the facilities around them (lattice). Available as a hosted server and a
+DuckDB extension. Both detectors read only the parts of the source
 imagery they need.
 
 | | Sentinel-2 | Sentinel-3 |
@@ -15,17 +16,18 @@ imagery they need.
 
 Connect with DuckDB 2.0's [Quack](https://duckdb.org/docs/2.0/quack/overview)
 protocol at `quack:dev.datadesk.eco:443`, token `burnoff`. The server
-accepts four queries, each returning one `geojson` column in one row:
+accepts five queries, each returning one `geojson` column in one row:
 
 ```sql
 FROM s2_hotspots(w, s, e, n[, 'start', 'end'])
 FROM s2_sites(w, s, e, n[, 'start', 'end'])
 FROM s3_hotspots(w, s, e, n[, 'start', 'end'])
 FROM s3_sites(w, s, e, n[, 'start', 'end'])
+FROM facilities(w, s, e, n)
 ```
 
-Bounds are longitude and latitude: at most 0.44° × 0.25° for S2 or
-1° × 1° for S3. Dates are ISO dates; `'..'` leaves an end open. Omit
+Bounds are longitude and latitude: at most 0.44° × 0.25° for S2,
+1° × 1° for S3 or 0.1° × 0.1° for facilities. Dates are ISO dates; `'..'` leaves an end open. Omit
 both dates for the last 90 days.
 
 ```sql
@@ -87,6 +89,17 @@ IDs can move as observations are added, especially for S3. Match returning
 S3 sites within about 600 m. The service corrects S3's systematic
 geolocation error; about 90% of corrected positions are within 500 m of
 the flare.
+
+### Facilities
+
+`facilities` returns one `facility` feature for each process polygon in
+the box, a union of 50 m cells on the plant's own grid, from
+[lattice](https://github.com/data-desk-eco/lattice). Properties include
+`id`, `candidate_id`, `name`, `facility_kind`, `operator`, `match`,
+`hectares` and `edge` (the polygon reaches the edge of its view). The
+name and kind are a candidate from the GEM catalogue within 300 m, for
+review. An area read for the first time takes several minutes for each
+5 km cell that has a flare or plume seed.
 
 The service runs beside Copernicus eodata in CloudFerro's WAW3-2 region.
 The service SQL is in [`serve/`](serve/), and `make serve` builds what it
@@ -177,14 +190,45 @@ tie-point grid to save reads. A whole granule needs about 250 MB of
 memory. Sensitivity falls below a few MW: the detector catches about half
 the nights seen by VIIRS Nightfire at 2–3 MW, and few below 1 MW.
 
+### Facilities
+
+| Function | Returns |
+| --- | --- |
+| `facilities(w, s, e, n, km := 8)` | One row per process polygon in a lon/lat box |
+| `facility_join(points, polygons, d := 500)` | Each row of the table `points` (with `lon` and `lat`) and `facility`, its nearest polygon of the table `polygons` within `d` metres (`distance_m` is 0 inside) |
+| `lattice_build(lon, lat, km := 8)` | Builds one square view (1–16 km) and gives its `view` and `error` |
+| `lattice_process(lon, lat, km := 8)` | The polygons of a built view |
+| `dem_window(epsg, x0, ytop, w, h)` | Copernicus DEM heights above the ellipsoid on a 10 m UTM grid, as a little-endian `float32` BLOB of `h` rows of `w` |
+
+`facilities` covers the box with views on a fixed 0.045° grid (about
+5 km), each 8 km wide, builds or reuses each, and keeps each polygon in
+the view whose cell holds its centroid. A cell with no flare or plume seed
+within 2 km reads no imagery. Views are kept in `LATTICE_VIEWS` (default
+`views/` in the working directory), so a second query of the same area
+reads nothing again. To attach hotspots to their facilities:
+
+```sql
+CREATE TABLE f AS FROM facilities(31.70, 31.44, 31.80, 31.50);
+CREATE TABLE h AS FROM s2_hotspots(ST_MakeEnvelope(31.70, 31.44, 31.80, 31.50),
+                                   '2025-05-01', t1 := '2025-06-30');
+SELECT scene, lon, lat, facility.id, facility.name, facility.distance_m
+FROM facility_join('h', 'f', 500);
+```
+
+Building a view needs eodata credentials (Sentinel-1, Sentinel-2 L2A and
+Landsat night scenes) and the tools that `make` builds beside the
+extension in `ext/`; `make install` copies them too. The released
+extension alone does not build views. The method is in lattice's
+`AGENTS.md`.
+
 ### Build
 
-Requires a C compiler, `pkg-config`, libcurl and zlib
-(`libcurl4-openssl-dev` and `zlib1g-dev` on Ubuntu).
+Requires a C compiler, `pkg-config`, libcurl, zlib and zstd
+(`libcurl4-openssl-dev`, `zlib1g-dev` and `libzstd-dev` on Ubuntu).
 
 ```sh
-make              # ext/burnoff.duckdb_extension
-make test         # loads the extension and runs an offline detection
+make              # ext/burnoff.duckdb_extension and the lattice tools
+make test         # loads the extension and runs offline checks
 make install      # makes LOAD burnoff work from any directory
 ```
 

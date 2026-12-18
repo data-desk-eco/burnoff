@@ -81,3 +81,25 @@ Method follows Caseiro et al. (2018, 2020)
 - Hotspots within 750 m are merged, closest first
 - Two hotspots from the same pass are never merged
 - No minimum number of nights
+
+## Facilities (lattice)
+
+**Data:** Sentinel-1 GRD (three years), Sentinel-2 L2A (eight clear
+dates), Landsat 8 and 9 night scenes and the Copernicus DEM, on a 10 m
+UTM grid for each 8 km view
+
+**Seeds:**
+
+- A view is built only with a VIIRS or Sentinel-2 flare, or an oil and gas
+  methane plume, within 2 km
+
+**Polygons:**
+
+- Persistent radar steel, not vegetation or water, near a seed
+- Cells of 50 m on the plant's grid angle (Sentinel-2 edges), as
+  rectangles; plants split by night lights
+- The full method is in lattice's `AGENTS.md`
+
+**Facility of a hotspot:**
+
+- The nearest polygon within 500 m (`facility_join`), or none

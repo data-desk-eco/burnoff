@@ -1,8 +1,9 @@
 # burnoff
 
 The Data Desk hotspot detector, Sentinel-2 by day and Sentinel-3 by
-night: a DuckDB extension, and a service on the jump host that runs it
-for the Aerial map (`~/Tools/aerial`). `README.md` documents the API and
+night, with lattice's facility boundaries: a DuckDB extension, and a
+service on the jump host that runs it for the Aerial map
+(`~/Tools/aerial`). `README.md` documents the API and
 the extension; this file is for work on the code. `make test` checks
 that the extension loads, offline.
 
@@ -16,8 +17,26 @@ that the extension loads, offline.
 - `src/s3.c`: the Sentinel-3 SLSTR night detector and its result binding;
   it includes `src/h5.c` (the HDF5 reader).
 - `src/burnoff.sql`: macros run on load (`s2_scenes`, `s2_hotspots`,
-  `s3_scenes`, `s3_hotspots`, `s3_flares`).
+  `s3_scenes`, `s3_hotspots`, `s3_flares`, the `lattice_` reads,
+  `facilities`, `facility_join`).
+- `src/lattice.c`: `lattice_grid`, `lattice_build` and `lattice_read`; a
+  build's stages, on a second connection, one build at a time.
+  `src/build.sql` is its plan, run before each build: scene lists, seeds,
+  catalogue points and `lattice_assemble` (process polygons in spatial
+  SQL, which replaced lattice's GEOS `process`).
+- `src/dem.c`: `dem_window`, the elevation of a view on the host's
+  workers (Copernicus DEM COG tiles and the EGM96 geoid).
+- `src/lattice/`: the tools a build still starts from the extension's
+  directory (`LATTICE_BIN` overrides it): `s1win | s1stat`, `nlwin`,
+  `s2/s2cube` and `s2stat`, `blocks`. `make` builds them into `ext/`.
+  `s2/` keeps its own host, `j2k.c` (64-pixel code-blocks, for L2A) and
+  `band.c`.
 - `serve/`: the service, which `make serve` builds for.
+
+Lattice's method and research stay in the lattice repository, which
+builds this one. Keep its outputs equal to the tools they replace: the
+DEM byte for byte, process polygons to float tolerance, on cached views.
+Lattice's PLAN.md lists the readers still to move onto the host.
 
 Keep it a detector. Archive shapes and publishing belong to the
 data-desk ETL (`etl/fetch/burnoff`), which loads the extension that
@@ -176,6 +195,12 @@ A restart drops the requests in flight.
   the archive's `data-desk/burnoff/{observations,detections}`, one file
   per H3 res-1 cell, rewriting only partitions with new keys; an empty
   store is seeded from the archive. S3 is not exported yet.
+- `facilities.sql` builds or reuses the views of a box of at most 0.1°
+  (`facilities`), and its answer is kept like the others, fresh for an
+  hour. The unit must set `LATTICE_VIEWS` to a folder in its state
+  directory, or views go to `serve/views`. A cold view reads several
+  hundred MB and runs `s2cube` and `s1win` as processes of the unit, under
+  its memory limit. Not deployed yet.
 - `load.sh` puts a load on a service as aerial would: N visitors over a
   few views, each its blocks over aerial's windows. Run it against a test
   instance, never `dev.datadesk.eco`.
