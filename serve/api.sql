@@ -171,7 +171,10 @@ CREATE MACRO fresh(key, w, s, e, n, t1, days) AS coalesce((
                arg_max(retry, made) FILTER (geojson IS NOT NULL) AS kr,
                max(made) FILTER (geojson IS NULL) AS km
         FROM db.answers WHERE k = key)), false);
+-- held(): the seconds the detectors wait on eodata's spent budget
+CREATE MACRO held() AS TABLE SELECT burnoff_held() AS held;
 CREATE MACRO gate(sid, q) AS CASE
+  WHEN q = 'FROM held()' THEN q
   WHEN starts_with(q, (SELECT 'admin ' || k || chr(10) FROM cfg))
     THEN q[(SELECT len(k) FROM cfg) + 8:]
   WHEN call(q).f <> '' THEN (SELECT if(fresh(r.k, c.w::DOUBLE,

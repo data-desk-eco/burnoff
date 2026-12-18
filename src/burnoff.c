@@ -73,6 +73,10 @@ static void href(const char *url, char *u) {
 const char PAST[] = "range past the end of the file", LACK[] = "",
                   FIN[] = "";
 
+// the time eodata's 429s last asked this process to wait until: its budget,
+// which builds share, spent (burnoff_held)
+static _Atomic long long held;
+
 // one answer to r, its body in r->b, e a failure to connect: done, an
 // error, or r->wait seconds before it is made again. transient failures
 // (network errors, 429, 5xx) retry: a 429 after the wait it names, as
@@ -91,8 +95,9 @@ static void check(rd *r, int e, long code) {
     r->ok = 1;
   } else if (!e && code != 429 && code < 500) r->e = "http error";
   else if (++r->tries == 8) r->e = "fetch failed after retries";
-  else r->wait = code == 429 && b->wait > 0 ? MIN(b->wait, 60)
-                                            : 1 << MIN(r->tries - 1, 5);
+  else if (code == 429 && b->wait > 0)
+    r->wait = MIN(b->wait, 60), held = MAX(held, time(NULL) + r->wait);
+  else r->wait = 1 << MIN(r->tries - 1, 5);
 }
 
 // the read in hand that holds [lo, hi) of url
@@ -422,6 +427,14 @@ static void s2_get(duckdb_function_info info, duckdb_data_chunk in,
   let(), free(q), free(x.cred), curl_easy_cleanup(x.c), curl_multi_cleanup(x.m);
 }
 
+// burnoff_held(): the seconds left of that wait, 0 once it is over
+static void held_(duckdb_function_info info, duckdb_data_chunk in,
+                  duckdb_vector out) {
+  int32_t *o = duckdb_vector_get_data(out);
+  for (idx_t i = 0; i < duckdb_data_chunk_get_size(in); i++)
+    o[i] = MAX(0, held - time(NULL));
+}
+
 duckdb_logical_type type(duckdb_type t) {
   return duckdb_create_logical_type(t);
 }
@@ -446,6 +459,14 @@ DUCKDB_EXTENSION_ENTRYPOINT(duckdb_connection con, duckdb_extension_info info,
   duckdb_scalar_function_set_function(f, s2_get);
   if (ok == DuckDBSuccess) ok = duckdb_register_scalar_function(con, f);
   duckdb_destroy_scalar_function(&f), duckdb_destroy_logical_type(&vc);
+  duckdb_logical_type it = type(DUCKDB_TYPE_INTEGER);
+  f = duckdb_create_scalar_function();
+  duckdb_scalar_function_set_name(f, "burnoff_held");
+  duckdb_scalar_function_set_return_type(f, it);
+  duckdb_scalar_function_set_volatile(f);
+  duckdb_scalar_function_set_function(f, held_);
+  if (ok == DuckDBSuccess) ok = duckdb_register_scalar_function(con, f);
+  duckdb_destroy_scalar_function(&f), duckdb_destroy_logical_type(&it);
   if (ok == DuckDBSuccess) ok = duckdb_query(con, macros, NULL);
   if (ok == DuckDBError) access->set_error(info, "could not register");
   return ok == DuckDBSuccess;
