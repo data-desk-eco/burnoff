@@ -13,7 +13,7 @@ CREATE OR REPLACE TEMP MACRO lattice_stac(c, box, y0, y1, fields) AS TABLE
     lambda y: 'https://stac.dataspace.copernicus.eu/v1/search?collections=' || c
       || '&bbox=' || box || '&datetime=' || y || '-01-01T00:00:00Z/' || y
       || '-12-31T23:59:59Z&limit=1000&fields=' || fields),
-    union_by_name := true);
+    union_by_name := true, maximum_object_size := 268435456);
 
 CREATE OR REPLACE TEMP MACRO lattice_s1(lon, lat, w) AS TABLE
   WITH s AS (
@@ -41,6 +41,9 @@ CREATE OR REPLACE TEMP MACRO lattice_nl(lon, lat, w) AS TABLE
     AND regexp_matches(f.id, '^LC0[89]')
   ORDER BY line;
 
+CREATE OR REPLACE TEMP MACRO lattice_bands() AS ['B02_10m', 'B03_10m',
+  'B04_10m', 'B08_10m', 'B05_20m', 'B06_20m', 'B07_20m', 'B8A_20m',
+  'B11_20m', 'B12_20m', 'SCL_20m'];
 CREATE OR REPLACE TEMP MACRO lattice_s2(lon, lat, w, crs, n) AS TABLE
   WITH f AS (
     SELECT f.id, strftime(f.properties.datetime, '%Y-%m-%d') d,
@@ -53,14 +56,15 @@ CREATE OR REPLACE TEMP MACRO lattice_s2(lon, lat, w, crs, n) AS TABLE
       '{"date": "' || d || '", "baseline": "'
       || regexp_replace(f.id, '.*_N(..)(..)_.*', '\1.\2') || '", "bbox": ['
       || array_to_string(f.assets.B02_10m['proj:bbox'], ', ')
-      || '], "href": {' || array_to_string(list_transform(['B02_10m',
-        'B03_10m', 'B04_10m', 'B08_10m', 'B05_20m', 'B06_20m', 'B07_20m',
-        'B8A_20m', 'B11_20m', 'B12_20m', 'SCL_20m'], lambda b: '"' || b
-        || '": "' || (to_json(f.assets)->b->>'href') || '"'), ', ') || '}}' p
+      || '], "href": {' || array_to_string(list_transform(lattice_bands(),
+        lambda b: '"' || b || '": "' || (to_json(f.assets)->b->>'href')
+        || '"'), ', ') || '}}' p
     FROM lattice_stac('sentinel-2-l2a', lattice_box(lon, lat, w, 4.9),
       year(current_date) - 1, year(current_date),
       'id,geometry,properties.datetime,properties.eo:cloud_cover,'
-      || 'properties.eo:snow_cover,assets')
+      || 'properties.eo:snow_cover,assets.B02_10m.proj:bbox,'
+      || 'assets.B02_10m.proj:code,' || array_to_string(list_transform(
+        lattice_bands(), lambda b: 'assets.' || b || '.href'), ','))
     WHERE f.assets.B02_10m['proj:code'] = crs),
   g AS (
     SELECT d, avg(c) c, string_agg(p, ',' ORDER BY id) p,
