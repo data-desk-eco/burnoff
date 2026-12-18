@@ -11,7 +11,7 @@ typedef struct {
   uint32_t *off[2], *len[2];
   double *tie, *gx, *gy, *tl, *tp;
   float *L, *P, *ig, *tn;
-  rd q[3], *t;
+  rd *q;
 } scene;
 
 static int epsg, x0, ytop, w, h;
@@ -233,32 +233,35 @@ int main(int c, char **v) {
   if (getenv("DA")) DA = atof(getenv("DA"));
   FILE *g = c > 6 ? fopen(v[6], "rb") : 0;
   if (g && (hell = malloc(w * h * 4)) && !fread(hell, 4, w * h, g)) return 1;
-  scene s[B];
+  scene *s = 0;
   uint8_t *out = calloc(2, w * h);
   int32_t hd[4] = {0};
-  int n, ns = 0, bad = 0;
+  int n = 0, ns = 0, bad = 0;
+  rd *q = 0;
   double t0 = now();
-  do {
-    rd q[3 * B], *t = malloc(B * 64 * sizeof *t), *u = t;
-    int nt = 1;
-    memset(s, 0, sizeof s);
-    for (n = 0; n < B; n++)
-      if (scanf("%d %d %639s %639s %639s", &s[n].orbit, &s[n].date,
-                s[n].q[0].url, s[n].q[1].url, s[n].q[2].url) < 5)
-        break;
-    for (int i = 0; i < n; i++)
-      s[i].q[0].hi = s[i].q[1].hi = HDR, s[i].q[2].hi = CAL,
-      memcpy(q + 3 * i, s[i].q, sizeof s[i].q);
-    s3get(q, 3 * n);
-    memset(t, 0, sizeof *t);
-    for (int i = 0; i < n; i++) {
-      memcpy(s[i].q, q + 3 * i, sizeof s[i].q);
+  for (char u[3][640]; scanf("%d %d %639s %639s %639s", &hd[0], &hd[1], u[0],
+                             u[1], u[2]) == 5; n++) {
+    if (!(n & (n - 1)))
+      s = realloc(s, 2 * (n + 1) * sizeof *s),
+      q = realloc(q, 6 * (n + 1) * sizeof *q);
+    s[n] = (scene){.orbit = hd[0], .date = hd[1]};
+    for (int k = 0; k < 3; k++)
+      q[3 * n + k] = (rd){.hi = k < 2 ? HDR : CAL}, strcpy(q[3 * n + k].url,
+                                                            u[k]);
+  }
+  for (int i = 0; i < n; i++) s[i].q = q + 3 * i;
+  s3get(q, 3 * n);
+  hd[0] = hd[1] = 0;
+  for (int b = 0; b < n; b += B) {
+    int m = MIN(B, n - b), nt = 1;
+    rd *t = calloc(m * 64, sizeof *t), *u = t;
+    for (int i = b; i < b + m; i++) {
       s[i].ok = tiff(s + i, 0) && tiff(s + i, 1) && calib(s + i);
       bad += !s[i].ok;
       if (s[i].ok && (s[i].ok = geom(s + i))) plan(s + i, t, &nt);
     }
     s3get(t + 1, nt - 1);
-    for (int i = 0; i < n; i++) {
+    for (int i = b; i < b + m; i++) {
       if (hd[0] != s[i].orbit || hd[1] != s[i].date) flush(hd, out);
       hd[0] = s[i].orbit, hd[1] = s[i].date;
       if (s[i].ok) hd[3] += paint(s + i, &u, out), ns++;
@@ -269,7 +272,7 @@ int main(int c, char **v) {
     }
     for (int i = 1; i < nt; i++) free(t[i].p);
     free(t);
-  } while (n == B);
+  }
   flush(hd, out);
   fprintf(stderr, "scenes,%d,bad,%d,requests,%lld,mb,%.1f,seconds,%.1f\n", ns,
           bad, nreq, nbyte / 1e6, now() - t0);
