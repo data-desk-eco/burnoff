@@ -93,8 +93,8 @@ the flare.
 ### Facilities
 
 `facilities` returns one `facility` feature for each process polygon in
-the box, a union of 50 m cells on the plant's own grid, from
-[lattice](https://github.com/data-desk-eco/lattice). Properties include
+the box, a union of 50 m cells on the plant's own grid (lattice; see
+[`METHOD.md`](METHOD.md)). Properties include
 `id`, `candidate_id`, `name`, `facility_kind`, `operator`, `match`,
 `hectares` and `edge` (the polygon reaches the edge of its view). The
 name and kind are a candidate from the GEM catalogue within 300 m, for
@@ -218,8 +218,8 @@ FROM facility_join('h', 'f', 500);
 Building a view needs eodata credentials (Sentinel-1, Sentinel-2 L2A and
 Landsat night scenes) and the tools that `make` builds beside the
 extension in `ext/`; `make install` copies them too. The released
-extension alone does not build views. The method is in lattice's
-`AGENTS.md`.
+extension alone does not build views. The method is in
+[`METHOD.md`](METHOD.md).
 
 ### Build
 

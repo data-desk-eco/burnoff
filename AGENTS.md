@@ -43,13 +43,15 @@ that the extension loads, offline.
   research history, `nlwin` and `s2/s2cube`. `make` builds them into
   `ext/`.
 - `serve/`: the service, which `make serve` builds for.
+- `review/`: the review lists (`lng20.csv`, `plants20.csv`, `gas16.csv`,
+  rows of a view's `views.csv`) and `pair.py`, which draws a view's
+  plants beside plain Esri imagery.
 
-Lattice's method and research stay in the lattice repository, which
-builds this one. Keep its outputs equal to the tools they replace: the
-DEM, night stack, optical composite and radar stack byte for byte,
-process polygons
-to float tolerance, on cached views.
-Lattice's PLAN.md lists the readers still to move onto the host.
+Keep lattice's outputs equal to the tools they replaced: the DEM, night
+stack, optical composite and radar stack byte for byte, process polygons
+to float tolerance, on cached views. `METHOD.md` has the boundary
+method, `REVIEW.md` the state of the visual review. Hand truth, scoring
+and the history research stay in the lattice repository.
 
 Keep it a detector. Archive shapes and publishing belong to the
 data-desk ETL (`etl/fetch/burnoff`), which loads the extension that
@@ -133,6 +135,55 @@ Anything else is an error.
   (`s3at`, a quadratic in track per platform, fitted against 60 isolated
   S2 flares over 2017-2026): median error ~200 m for S3A, 160-190 m for
   S3B.
+
+## Facility views
+
+`lattice_build` writes one folder `$LATTICE_VIEWS/NAME/` a view, on one
+grid:
+
+- `views.csv`: `name,crs,x0,ytop,w,h,lon,lat,note` (10 m cells; `x0`,
+  `ytop` the outer corner).
+- Rasters: little-endian `float32`, `h` rows of `w`, no header, NaN
+  for no data: `vv`, `vh` (lowest orbit mean, dB), `sd` (highest orbit
+  deviation of VV), `norb`, `ndvi`, `water`, `s2` (the field for the
+  angle), `lights`, `lights_n`, `lights_se`, `swir_n`, `sdr`, `b02` to
+  `b08`, as `LAYER.f32`. `seeds.csv` (`src,detail,n,lon,lat,col,row`).
+- Results: `process.geojson` (read by `lattice_process`), `grid.csv`,
+  `plants.geojson` (WGS 84; `id`, `plant`, `ha`, `angle`), `score.f32`,
+  `prob.f32`, and the logs `blocks.log`, `s1.log`.
+
+On the data desk host, run a build as a bounded unit, never beside the
+service's memory: `sudo systemd-run --collect -p User=eouser -p
+ImportCredential=eodata -p MemoryMax=2G -p CPUQuota=200% -p Nice=10
+/srv/data-desk/infra/env duckdb ...`, which exports the eodata keys.
+Never read or print that environment. Leave 15 GB free on `/`, keep
+`~/cubes`, and write nothing under `/var/lib/data-desk`.
+
+Judge a change by eye first (`REVIEW.md`), numbers second. Never tune a
+setting on the view it is scored on without saying so, and record a
+negative result.
+
+## Open work
+
+1. The burnoff service spends most of eodata's 5000 requests a minute,
+   which builds share: on 18 December the budget was empty within 10 s
+   of each minute. Hold the service's reads under a share.
+2. `facilities()` ran out of memory (1.5 GB under a 2 GB unit) in the
+   Sentinel-2 L2A listing of its first view. The STAC query now asks
+   only for the assets read (`ec81aae`) and caps a response at 32 MB
+   (`bbe3a14`); a cold run on the host has not been recorded since.
+3. `src/lattice/s2/` keeps its own `j2k.c` and `band.c` for L2A's
+   64-pixel code-blocks, which burnoff's decoder refuses. Share one
+   decoder once L1C stays exact.
+4. `blocks` is still a process: port it to a function over the view's
+   rasters.
+5. Move the S2 detector's band reads onto the same windows, then rename
+   the extension and its service together.
+6. Fix or explain the review's known issues (`REVIEW.md`); freeze the
+   settings before opening the held set in lattice's `truth/`.
+7. Benchmark cold runs against one terminal's budget: ten minutes of one
+   core, 5,000 requests, 50 MB kept. Make cache invalidation explicit
+   across scene lists and versions.
 
 ## The service
 
