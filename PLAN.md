@@ -106,6 +106,14 @@ cycle and needs no staging table.
 
 ## 6. First run
 
+Done on 18 December 2026, before a cold run: the 55 review views of
+`~/lattice/w` and `w3` were built again from their cached rasters with
+`v0.4.1-116-g0decc46` (blocks and assemble only), and their 359 outlines
+published as one raw run (`run=20261218T214735Z-k6Q450`, with
+`review.csv`; views of 6 km at the site, so `views.parquet` has no cell).
+`source/lattice` holds them: 83 are new facilities, 276 the process of 90
+existing ones. `fetch/lattice` itself has not run yet.
+
 - Do a cold run over one region, for example the Permian or the Gulf.
   Record the requests, bytes, time and disk use of each view in lattice's
   `status/build.csv`.
