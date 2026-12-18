@@ -25,17 +25,20 @@ that the extension loads, offline.
   catalogue points and `lattice_assemble` (process polygons in spatial
   SQL, which replaced lattice's GEOS `process`).
 - `src/dem.c`: `dem_window`, the elevation of a view on the host's
-  workers (Copernicus DEM COG tiles and the EGM96 geoid).
+  workers (Copernicus DEM COG tiles and the EGM96 geoid). `src/night.c`:
+  the Landsat night stack (`lights*.f32`, `swir_n.f32`), one band file a
+  row on the workers.
 - `src/lattice/`: the tools a build still starts from the extension's
-  directory (`LATTICE_BIN` overrides it): `s1win | s1stat`, `nlwin`,
-  `s2/s2cube` and `s2stat`, `blocks`. `make` builds them into `ext/`.
-  `s2/` keeps its own host, `j2k.c` (64-pixel code-blocks, for L2A) and
-  `band.c`.
+  directory (`LATTICE_BIN` overrides it): `s1win | s1stat`, `s2/s2cube`
+  and `s2stat`, `blocks`; and `nlwin`, for lattice's research history.
+  `make` builds them into `ext/`. `s2/` keeps its own host, `j2k.c`
+  (64-pixel code-blocks, for L2A) and `band.c`.
 - `serve/`: the service, which `make serve` builds for.
 
 Lattice's method and research stay in the lattice repository, which
 builds this one. Keep its outputs equal to the tools they replace: the
-DEM byte for byte, process polygons to float tolerance, on cached views.
+DEM and night stack byte for byte, process polygons to float tolerance,
+on cached views.
 Lattice's PLAN.md lists the readers still to move onto the host.
 
 Keep it a detector. Archive shapes and publishing belong to the

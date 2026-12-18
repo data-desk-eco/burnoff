@@ -7,7 +7,8 @@ PKGS = libcurl
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 CFLAGS += $(shell pkg-config --cflags $(PKGS))
 LDLIBS = $(shell pkg-config --libs $(PKGS)) -lz -lpthread -lm
-SRC = src/burnoff.c src/mem.c src/s2.c src/s3.c src/lattice.c src/dem.c
+SRC = src/burnoff.c src/mem.c src/s2.c src/s3.c src/lattice.c src/dem.c \
+      src/night.c
 PLATFORM ?= $(shell uname -sm | awk '{ \
 	os = $$1 == "Darwin" ? "osx" : tolower($$1); \
 	arch = $$2 ~ /^(x86_64|amd64)$$/ ? "amd64" : "arm64"; \
@@ -17,7 +18,7 @@ E = ext/burnoff.duckdb_extension
 HOST = src/burnoff.h src/burnoff.c src/mem.c
 S2 = $(HOST) src/s2.c src/band.c src/j2k.c
 S3 = $(HOST) src/s3.c src/h5.c
-L = src/lattice.c src/dem.c src/lattice/grid.h src/lattice/utm.h
+L = src/lattice.c src/dem.c src/night.c src/lattice/grid.h src/lattice/utm.h
 T = $(patsubst %,ext/%,blocks s1win s1stat nlwin s2stat s2cube)
 ZSTD ?= $(shell pkg-config --libs libzstd 2>/dev/null || echo -l:libzstd.so.1)
 

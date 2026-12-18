@@ -15,6 +15,7 @@ extern char **environ;
 #endif
 
 float *dem_read(int epsg, int x0, int ytop, int w, int h, const char **e);
+int night_read(const char *dir, const int *g);
 duckdb_state dem_register(duckdb_connection con);
 
 static const char *plan =
@@ -178,9 +179,9 @@ static int assemble(view *j, char *name) {
 
 static int stages(view *j, char *name, double lon, double lat) {
   static const char none[] = "{\"type\":\"FeatureCollection\",\"features\":[]}";
-  char *nl[8], *bl[] = {"blocks", name, 0};
-  memcpy(nl, j->grid, sizeof j->grid), nl[0] = "nlwin";
-  nl[6] = j->dir, nl[7] = 0;
+  char *bl[] = {"blocks", name, 0};
+  int g[5];
+  for (int i = 0; i < 5; i++) g[i] = atoi(j->grid[i + 1]);
   if (!lists(j, lon, lat, 2)) return 0;
   FILE *s = fopen(at(j, "seeds.csv"), "r");
   int seeds = 0;
@@ -192,8 +193,7 @@ static int stages(view *j, char *name, double lon, double lat) {
   if (!lists(j, lon, lat, 5)) return 0;
   if (!size(j, "hell.f32") && !elevation(j)) return 0;
   if (!size(j, "vv.f32") && !radar(j)) return fail(j, "radar");
-  if (!size(j, "lights_n.f32") && size(j, "nl.tsv"))
-    tool(j, nl, "nl.tsv", 0, "nl.log");
+  if (!size(j, "lights_n.f32") && size(j, "nl.tsv")) night_read(j->dir, g);
   if (!size(j, "ndvi.f32") && !optical(j, name)) return fail(j, "optical");
   if (!tool(j, bl, 0, 0, "blocks.log")) return fail(j, "blocks");
   return assemble(j, name);
