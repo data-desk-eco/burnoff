@@ -196,7 +196,7 @@ the nights seen by VIIRS Nightfire at 2–3 MW, and few below 1 MW.
 | --- | --- |
 | `facilities(w, s, e, n, km := 8)` | One row per process polygon in a lon/lat box |
 | `facility_join(points, polygons, d := 500)` | Each row of the table `points` (with `lon` and `lat`) and `facility`, its nearest polygon of the table `polygons` within `d` metres (`distance_m` is 0 inside) |
-| `lattice_build(lon, lat, km := 8)` | Builds one square view (1–16 km) and gives its `view` and `error` |
+| `lattice_build(lon, lat, km)` | Builds one square view (1–16 km) and gives its `view` and `error` |
 | `lattice_process(lon, lat, km := 8)` | The polygons of a built view |
 | `dem_window(epsg, x0, ytop, w, h)` | Copernicus DEM heights above the ellipsoid on a 10 m UTM grid, as a little-endian `float32` BLOB of `h` rows of `w` |
 
