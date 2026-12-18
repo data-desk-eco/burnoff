@@ -117,7 +117,8 @@ FROM (SELECT * EXCLUDE (v) FROM db.s3_hotspots
 -- a public one only as `FROM s2_hotspots(w, s, e, n[, 'a', 'b'])` or the
 -- same of s2_sites, run as args.sql, hotspots.sql, box.sql and geojson.sql or
 -- sites.sql, over those, or of s3_hotspots or s3_sites, run as s3args.sql,
--- s3hotspots.sql, s3box.sql and s3geojson.sql or s3sites.sql, then
+-- s3hotspots.sql, s3box.sql and s3geojson.sql or s3sites.sql, or of
+-- facilities, run as facilities.sql, then
 -- answer.sql; or, where the store keeps its answer fresh, that answer
 -- alone; anything else goes to the archive's service (archive.sql), which
 -- runs it if it only reads, and its rows come back through here. days: how long a window's end goes on
@@ -136,14 +137,15 @@ FROM (SELECT f, any_value(days) AS days,
              string_agg(content, chr(10) ORDER BY o) AS body
 FROM (SELECT parse_filename(filename, true) AS n, content
       FROM read_text('*.sql')),
-     (VALUES ('s2_hotspots', '', 'geojson', 8), ('s2_sites', '', 'sites', 8),
-             ('s3_hotspots', 's3', 'geojson', 3),
-             ('s3_sites', 's3', 'sites', 3)) a(f, p, l, days),
-     LATERAL (SELECT list_position(list_transform(['args', 'hotspots',
-       'box', l], lambda x: p || x) || ['answer'], n) AS o)
+     (VALUES ('s2_hotspots', ['args', 'hotspots', 'box', 'geojson'], 8),
+             ('s2_sites', ['args', 'hotspots', 'box', 'sites'], 8),
+             ('s3_hotspots', ['s3args', 's3hotspots', 's3box', 's3geojson'], 3),
+             ('s3_sites', ['s3args', 's3hotspots', 's3box', 's3sites'], 3),
+             ('facilities', ['facilities'], 30)) a(f, l, days),
+     LATERAL (SELECT list_position(l || ['answer'], n) AS o)
 WHERE o IS NOT NULL GROUP BY f);
 CREATE MACRO call(q) AS regexp_extract(q,
-  '^FROM (s[23]_hotspots|s[23]_sites)\(' ||
+  '^FROM (s[23]_hotspots|s[23]_sites|facilities)\(' ||
   '([-0-9.]+), ?([-0-9.]+), ?([-0-9.]+), ?([-0-9.]+)' ||
   '(?:, ?''([0-9-]{10}|\.\.)'', ?''([0-9-]{10}|\.\.)'')?\)$',
   ['f', 'w', 's', 'e', 'n', 'a', 'b']);
