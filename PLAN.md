@@ -89,14 +89,24 @@ cycle and needs no staging table.
   `status/build.csv`.
 - Use these numbers to set the size of a bulk run.
 
-## Open
+## Hotspot attribution
 
-- Hotspot attribution: `source/facility_detections` gives one facility to
-  each detection. When a lattice outline is inside an OSM or SAM outline,
-  give the detection to the smaller facility (the lattice outline), unless
-  a decision is made otherwise.
-- The radar rebuild with the single-orbit stability rule
-  (`46cce2b`) is tested at Corpus, Calcasieu and Barrow only. Rebuild the
-  other review views with no twelve-month layers before a bulk run:
-  Sabine Pass, Bintulu, Cameron, Onslow, Lumut, Das Island, Bioko, Baytown,
-  Rabigh, Jamnagar and Shah.
+`source/facility_detections` gives each detection one facility: the
+nearest, then a compatible kind, then the smallest. A lattice outline that
+has a parent takes no detections: the rule does not use it as a
+candidate. It is a highlight only, and its parent site keeps all its
+detections. Thus the current joins do not change, and the flares of one
+plant do not split between a lattice outline and its site when a flare
+stack stands outside the process area. A lattice outline with no parent,
+at a plant that has no OSM or SAM outline, takes detections by the usual
+rule.
+
+## Before a bulk run
+
+The single-orbit stability rule (`46cce2b`) is tested at Corpus,
+Calcasieu and Barrow. On 18 December 2026 a radar-only rebuild of the
+other review views with no twelve-month layers started on the host
+(`lattice-late11.service`, views in `~/lattice/w3`, log `w3/run11.log`):
+Sabine Pass, Bintulu, Cameron, Onslow, Lumut, Das Island, Bioko, Baytown,
+Rabigh, Jamnagar and Shah. Review these by eye before a bulk run, and
+delete `w3` after the review.
