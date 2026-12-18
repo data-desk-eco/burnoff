@@ -27,18 +27,21 @@ that the extension loads, offline.
 - `src/dem.c`: `dem_window`, the elevation of a view on the host's
   workers (Copernicus DEM COG tiles and the EGM96 geoid). `src/night.c`:
   the Landsat night stack (`lights*.f32`, `swir_n.f32`), one band file a
-  row on the workers.
+  row on the workers. `src/optical.c`: the Sentinel-2 L2A composite
+  (`b02`-`b08`, `ndvi`, `water`, `s2`), one date a row, from the 10 m
+  bands and SCL alone; it includes `src/lattice/s2/`'s `j2k.c` (which
+  takes L2A's 64-pixel code-blocks) and `band.c` under other names, so
+  burnoff's L1C decoder stays as it is.
 - `src/lattice/`: the tools a build still starts from the extension's
-  directory (`LATTICE_BIN` overrides it): `s1win | s1stat`, `s2/s2cube`
-  and `s2stat`, `blocks`; and `nlwin`, for lattice's research history.
-  `make` builds them into `ext/`. `s2/` keeps its own host, `j2k.c`
-  (64-pixel code-blocks, for L2A) and `band.c`.
+  directory (`LATTICE_BIN` overrides it): `s1win | s1stat` and `blocks`;
+  and, for lattice's research history, `nlwin` and `s2/s2cube`. `make`
+  builds them into `ext/`.
 - `serve/`: the service, which `make serve` builds for.
 
 Lattice's method and research stay in the lattice repository, which
 builds this one. Keep its outputs equal to the tools they replace: the
-DEM and night stack byte for byte, process polygons to float tolerance,
-on cached views.
+DEM, night stack and optical composite byte for byte, process polygons
+to float tolerance, on cached views.
 Lattice's PLAN.md lists the readers still to move onto the host.
 
 Keep it a detector. Archive shapes and publishing belong to the
@@ -202,8 +205,8 @@ A restart drops the requests in flight.
   (`facilities`), and its answer is kept like the others, fresh for an
   hour. The unit must set `LATTICE_VIEWS` to a folder in its state
   directory, or views go to `serve/views`. A cold view reads several
-  hundred MB and runs `s2cube` and `s1win` as processes of the unit, under
-  its memory limit. Not deployed yet.
+  hundred MB and runs `s1win` as a process of the unit, under its memory
+  limit. Not deployed yet.
 - `load.sh` puts a load on a service as aerial would: N visitors over a
   few views, each its blocks over aerial's windows. Run it against a test
   instance, never `dev.datadesk.eco`.

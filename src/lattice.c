@@ -16,6 +16,7 @@ extern char **environ;
 
 float *dem_read(int epsg, int x0, int ytop, int w, int h, const char **e);
 int night_read(const char *dir, const int *g);
+int optical_read(const char *dir, const int *g);
 duckdb_state dem_register(duckdb_connection con);
 
 static const char *plan =
@@ -160,15 +161,6 @@ static int radar(view *j) {
   return ok && size(j, "vv.f32");
 }
 
-static int optical(view *j, char *name) {
-  char **g = j->grid + 1, *a[] = {"s2cube", name, j->dir, 0},
-       *b[] = {"s2stat", g[3], g[4], j->dir, 0};
-  int ok = size(j, "scenes.json") && tool(j, a, 0, "s2.out", "s2.log") &&
-           tool(j, b, 0, 0, "s2.log");
-  clear(j, "*.npy");
-  return ok && size(j, "ndvi.f32");
-}
-
 static int assemble(view *j, char *name) {
   char q[4600], *t = NULL;
   snprintf(q, sizeof q, "FROM lattice_assemble('%s', '%s/')", name, j->dir);
@@ -194,7 +186,9 @@ static int stages(view *j, char *name, double lon, double lat) {
   if (!size(j, "hell.f32") && !elevation(j)) return 0;
   if (!size(j, "vv.f32") && !radar(j)) return fail(j, "radar");
   if (!size(j, "lights_n.f32") && size(j, "nl.tsv")) night_read(j->dir, g);
-  if (!size(j, "ndvi.f32") && !optical(j, name)) return fail(j, "optical");
+  if (!size(j, "ndvi.f32") &&
+      !(size(j, "scenes.json") && optical_read(j->dir, g)))
+    return fail(j, "optical");
   if (!tool(j, bl, 0, 0, "blocks.log")) return fail(j, "blocks");
   return assemble(j, name);
 }
