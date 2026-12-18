@@ -436,6 +436,8 @@ DUCKDB_EXTENSION_ENTRYPOINT(duckdb_connection con, duckdb_extension_info info,
   curl_global_init(CURL_GLOBAL_ALL);
   duckdb_state ok = s2_register(con);
   if (ok == DuckDBSuccess) ok = s3_register(con);
+  if (ok == DuckDBSuccess)
+    ok = lattice_register(con, *access->get_database(info));
   duckdb_logical_type vc = type(DUCKDB_TYPE_VARCHAR);
   duckdb_scalar_function f = duckdb_create_scalar_function();
   duckdb_scalar_function_set_name(f, "s2_get");

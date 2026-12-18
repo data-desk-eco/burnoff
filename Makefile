@@ -1,11 +1,13 @@
 # DuckDB's stable C API (1.2+), libcurl and zlib. The detectors compile
 # separately, each with what it alone reads through: S2 the JPEG 2000
 # decoder (src/j2k.c) and band files (src/band.c), S3 HDF5 (src/h5.c).
+# Lattice's boundary build (src/lattice.c) starts the tools in src/lattice/,
+# built beside the extension.
 PKGS = libcurl
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 CFLAGS += $(shell pkg-config --cflags $(PKGS))
 LDLIBS = $(shell pkg-config --libs $(PKGS)) -lz -lpthread -lm
-SRC = src/burnoff.c src/mem.c src/s2.c src/s3.c
+SRC = src/burnoff.c src/mem.c src/s2.c src/s3.c src/lattice.c src/dem.c
 PLATFORM ?= $(shell uname -sm | awk '{ \
 	os = $$1 == "Darwin" ? "osx" : tolower($$1); \
 	arch = $$2 ~ /^(x86_64|amd64)$$/ ? "amd64" : "arm64"; \
@@ -15,12 +17,18 @@ E = ext/burnoff.duckdb_extension
 HOST = src/burnoff.h src/burnoff.c src/mem.c
 S2 = $(HOST) src/s2.c src/band.c src/j2k.c
 S3 = $(HOST) src/s3.c src/h5.c
+L = src/lattice.c src/dem.c src/lattice/grid.h src/lattice/utm.h
+T = $(patsubst %,ext/%,blocks s1win s1stat nlwin s2stat s2cube)
+ZSTD ?= $(shell pkg-config --libs libzstd 2>/dev/null || echo -l:libzstd.so.1)
+
+all: $(E) $(T)
 
 # the shared library plus duckdb's metadata footer: a wasm-style custom
 # section header, eight 32-byte fields (last first) and 256 bytes left for a
 # signature. it is renamed into place, as a duckdb running the last one (the
 # etl's fetch, a unit) would fault on it rewritten
-$(E): $(S2) $(S3) src/duckdb.h src/duckdb_extension.h ext/burnoff.sql.h
+$(E): $(S2) $(S3) $(L) src/duckdb.h src/duckdb_extension.h ext/burnoff.sql.h \
+     ext/build.sql.h
 	$(CC) $(CFLAGS) -Iext -shared -fPIC -fvisibility=hidden $(SRC) $(LDLIBS) \
 	  -o ext/burnoff.so
 	{ cat ext/burnoff.so; printf '\000\223\004\020duckdb_signature\200\004'; \
@@ -29,10 +37,18 @@ $(E): $(S2) $(S3) src/duckdb.h src/duckdb_extension.h ext/burnoff.sql.h
 	  head -c 256 /dev/zero; } > $@+
 	rm ext/burnoff.so && mv $@+ $@
 
-# the macros, run on load: each line a c string
-ext/burnoff.sql.h: src/burnoff.sql
+# the macros, run on load, and lattice's build plan: each line a c string
+ext/%.sql.h: src/%.sql
 	@mkdir -p ext
 	sed 's/\\/\\\\/g; s/"/\\"/g; s/.*/"&\\n"/' $< > $@
+
+ext/s1win ext/nlwin: LDLIBS += $(ZSTD)
+ext/%: src/lattice/%.c src/lattice/s3.h src/lattice/utm.h
+	@mkdir -p ext
+	$(CC) $(CFLAGS) -std=c11 $< -o $@ $(LDLIBS)
+ext/s2cube: src/lattice/s2/s2cube.c $(wildcard src/lattice/s2/*.c)
+	@mkdir -p ext
+	$(CC) $(CFLAGS) -std=gnu11 -O3 -w $< -o $@ $(LDLIBS)
 
 # loads, defines its macros and gives a failed row its error, offline; and
 # a day granule is read not at all; and a granule's boxes in one chunk
@@ -58,10 +74,28 @@ test: $(E)
 	    = 'invalid threshold value', 'numeric thresholds', error('bad number')), \
 	  if(s3_detect('file:///none', 0, 0, 1, 1, 'exact=2').error \
 	    = 'exact must be 0 or 1', 'threshold bounds', error('bad flag'))"
+	d=$$(mktemp -d) && v=p32640_745660_2509340_400 && mkdir $$d/$$v && \
+	printf '{"features":[{"properties":{"id":"%s/1/1","ha":1.2},%s}]}' $$v \
+	  '"geometry":{"type":"Polygon","coordinates":[[[59.41,22.655],[59.411,'\
+	'22.655],[59.411,22.656],[59.41,22.656],[59.41,22.655]]]}' \
+	  > $$d/$$v/process.geojson && LATTICE_VIEWS=$$d duckdb -unsigned -c \
+	  "load spatial; load '$(CURDIR)/$(E)'; \
+	  create table f as from lattice_process(59.41, 22.655, 4); \
+	  create table p as from (values (59.4105, 22.6555), (59.4105, 22.6585), \
+	    (59.43, 22.66)) t(lon, lat); select \
+	  if(lattice_grid(59.41, 22.655, 4) = '$$v' and lattice_grid(null, 0, 4) \
+	    is null and lattice_read('..', 'x') is null, 'views', error('grid')), \
+	  if((select count(*) from lattice_tiles(18, 34, 18.1, 34.05)) = 6, \
+	    'tiles', error('tiles')), \
+	  if((select list(facility.distance_m) from facility_join('p', 'f')) \
+	    = [0, 276.9, null] and (select hectares from f) = 1.2, \
+	    'nearest facility', error('facility_join'))"; s=$$?; rm -r $$d; exit $$s
 
 # into ~/.duckdb/extensions, so `load burnoff` works from any directory
-install: $(E)
+install: $(E) $(T)
 	duckdb -unsigned -c "force install '$(CURDIR)/$(E)'"
+	cp $(T) "$$(dirname "$$(duckdb -noheader -list -c "select install_path \
+	  from duckdb_extensions() where extension_name = 'burnoff'")")"
 
 # what the service runs from this checkout (data-desk's burnoff.service, at
 # each start): the extension; the detectors' digests, which mark what made

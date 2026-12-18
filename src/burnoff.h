@@ -88,4 +88,5 @@ char *str(duckdb_vector v, idx_t i);
 duckdb_logical_type type(duckdb_type t);
 duckdb_state s2_register(duckdb_connection con);
 duckdb_state s3_register(duckdb_connection con);
+duckdb_state lattice_register(duckdb_connection con, duckdb_database db);
 #endif

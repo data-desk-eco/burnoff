@@ -158,3 +158,115 @@ from s3_hotspots(g, t0, t1 := t1)
 group by all
 having max_temperature > t_min and passes > min_passes
 order by passes desc;
+
+create or replace macro lattice_path(x, y, km) as
+coalesce(nullif(getenv('LATTICE_VIEWS'), ''), 'views') || '/'
+  || lattice_grid(x, y, km) || '/';
+
+create or replace macro lattice_parts(t) as list_transform(
+  (t::json -> 'features')::json[], lambda f: {
+    id: f -> 'properties' ->> 'id',
+    candidate_id: f -> 'properties' ->> 'candidate_id',
+    name: f -> 'properties' ->> 'name', kind: f -> 'properties' ->> 'kind',
+    operator: f -> 'properties' ->> 'operator',
+    method: f -> 'properties' ->> 'method',
+    match_status: f -> 'properties' ->> 'match',
+    plant: (f -> 'properties' -> 'plant')::int,
+    body: (f -> 'properties' -> 'body')::int,
+    unit: (f -> 'properties' -> 'unit')::int,
+    angle: (f -> 'properties' -> 'angle')::double,
+    hectares: (f -> 'properties' -> 'ha')::double,
+    edge: (f -> 'properties' -> 'edge')::boolean,
+    distance_m: (f -> 'properties' -> 'distance_m')::double,
+    nearby: (f -> 'properties' -> 'nearby')::varchar[],
+    sources: (f -> 'properties' -> 'sources')::varchar[],
+    overlap_ids: (f -> 'properties' -> 'overlap_ids')::varchar[],
+    geometry: ST_GeomFromGeoJSON(f -> 'geometry')});
+
+create or replace macro lattice_process(x, y, km := 8) as table
+from (select unnest(lattice_parts(lattice_read(lattice_grid(x, y, km),
+                                               'process.geojson')),
+                    recursive := true))
+order by id;
+
+create or replace macro lattice_plants(x, y, km := 8) as table
+select (p ->> 'plant')::int plant, (p ->> 'id')::int body, p ->> 'kind' kind,
+       (p ->> 'ha')::double ha, (p ->> 'angle')::double angle,
+       ST_GeomFromGeoJSON(f -> 'geometry') geometry
+from (select f, f -> 'properties' p
+      from (select unnest((lattice_read(lattice_grid(x, y, km),
+                                        'plants.geojson')::json
+                           -> 'features')::json[]) f));
+
+create or replace macro lattice_log(t, a, b) as
+coalesce(nullif(regexp_extract(t, a, 1), ''), regexp_extract(t, b, 1));
+
+create or replace macro lattice_cost(x, y, km := 8) as table
+select parse_filename(filename, true) source,
+       lattice_log(content, '([0-9]+) requests', 'requests,([0-9]+)')::bigint
+         as requests,
+       lattice_log(content, '([0-9.]+) MB', 'mb,([0-9.]+)')::double as mb,
+       lattice_log(content, '([0-9.]+) s,', 'seconds,([0-9.]+)')::double
+         as seconds,
+       regexp_extract(content, '^[a-z]*,?([0-9]+)', 1)::bigint scenes
+from read_text(lattice_path(x, y, km) || '*.log')
+where regexp_matches(filename, '/(s1|nl|s2|night|swir)[.]log$');
+
+create or replace macro lattice_units(x, y, km := 8) as table
+select unit, plant, kind, ha, geom geometry
+from ST_Read(lattice_path(x, y, km) || 'units.geojson');
+
+create or replace macro lattice_flares(x, y, km := 8) as table
+select * exclude (geom), geom geometry
+from ST_Read(lattice_path(x, y, km) || 'flares.geojson');
+
+create or replace macro lattice_series(x, y, km := 8) as table
+from read_csv(lattice_path(x, y, km) || 'series.csv', header = true,
+  columns = {'unit': 'INTEGER', 'date': 'DATE', 'source': 'VARCHAR',
+             'value': 'DOUBLE', 'n': 'INTEGER'});
+
+create or replace macro lattice_states(x, y, km := 8) as table
+from read_csv(lattice_path(x, y, km) || 'states.csv', header = true,
+  columns = {'unit': 'INTEGER', 'from': 'DATE', 'to': 'DATE',
+             'state': 'VARCHAR', 'prior_hot': 'INTEGER', 'prior_n': 'INTEGER',
+             'hot': 'INTEGER', 'n': 'INTEGER', 'matches': 'INTEGER',
+             'windows': 'INTEGER', 'null_rate': 'DOUBLE'});
+
+create or replace macro lattice_tiles(w, s, e, n) as table
+select i, j, (j + .5) * dx lon, ((i + .5) * .045)::double lat
+from (select unnest(range(floor(s / .045)::int, ceil(n / .045)::int)) i),
+     lateral (select .045 / cos(radians((i + .5) * .045)) dx),
+     lateral (select unnest(range(floor(w / dx)::int, ceil(e / dx)::int)) j);
+
+create or replace macro facilities(w, s, e, n, km := 8) as table
+with t as materialized (
+  select *, lattice_build(lon, lat, km) b from lattice_tiles(w, s, e, n)),
+p as (
+  select b.view, i, j, unnest(lattice_parts(lattice_read(b.view,
+                                                       'process.geojson'))) f
+  from t where b.error is null or error(b.view || ': ' || b.error))
+select view, unnest(f)
+from p, lateral (select ST_Centroid(f.geometry) c)
+where floor(ST_Y(c) / .045) = i
+  and floor(ST_X(c) / (.045 / cos(radians((i + .5) * .045)))) = j
+  and ST_Intersects(f.geometry, ST_MakeEnvelope(w, s, e, n))
+order by view, f.id;
+
+create or replace macro facility_join(points, polygons, d := 500) as table
+with p as (select row_number() over () i_, * from query_table(points)),
+m as (
+  select i_, arg_min({id: f.id, candidate_id: f.candidate_id, name: f.name,
+                      kind: f.kind, distance_m: round(x, 1)}, x) facility
+  from p join query_table(polygons) f
+    on ST_Intersects(f.geometry, ST_MakeEnvelope(
+         p.lon - 1.1 * d / 111320 / cos(radians(p.lat)),
+         p.lat - 1.1 * d / 110540,
+         p.lon + 1.1 * d / 111320 / cos(radians(p.lat)),
+         p.lat + 1.1 * d / 110540)),
+  lateral (select 'EPSG:' || (if(p.lat < 0, 32700, 32600)
+                              + floor((p.lon + 180) / 6)::int % 60 + 1) z),
+  lateral (select ST_Distance(
+    ST_Transform(f.geometry, 'EPSG:4326', z, always_xy := true),
+    ST_Transform(ST_Point(p.lon, p.lat), 'EPSG:4326', z, always_xy := true)) x)
+  where x <= d group by i_)
+select p.* exclude (i_), m.facility from p left join m using (i_) order by i_;
