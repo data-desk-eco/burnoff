@@ -223,8 +223,9 @@ extension alone does not build views. The method is in lattice's
 
 ### Build
 
-Requires a C compiler, `pkg-config`, libcurl, zlib and zstd
-(`libcurl4-openssl-dev`, `zlib1g-dev` and `libzstd-dev` on Ubuntu).
+Requires a C compiler, `pkg-config`, libcurl and zlib
+(`libcurl4-openssl-dev` and `zlib1g-dev` on Ubuntu). Building a view also
+needs libzstd at run time (`libzstd1`, or Homebrew's `zstd`).
 
 ```sh
 make              # ext/burnoff.duckdb_extension and the lattice tools

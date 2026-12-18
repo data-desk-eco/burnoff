@@ -31,16 +31,23 @@ that the extension loads, offline.
   (`b02`-`b08`, `ndvi`, `water`, `s2`), one date a row, from the 10 m
   bands and SCL alone; it includes `src/lattice/s2/`'s `j2k.c` (which
   takes L2A's 64-pixel code-blocks) and `band.c` under other names, so
-  burnoff's L1C decoder stays as it is.
-- `src/lattice/`: the tools a build still starts from the extension's
-  directory (`LATTICE_BIN` overrides it): `s1win | s1stat` and `blocks`;
-  and, for lattice's research history, `nlwin` and `s2/s2cube`. `make`
-  builds them into `ext/`.
+  burnoff's L1C decoder stays as it is. `src/radar.c`: the Sentinel-1
+  stack (`vv`, `vh`, `sd`, `sdr`, `norb`, `lvv`, `lvh`, `lsd`), one date
+  a row, an orbit at a time, so only one orbit's dates are held. Its
+  tiles are zstd, from libzstd loaded at run time, so the extension has
+  no link to it. A read that fails 3 times is given up and its date read
+  again once the orbit's other dates are done; a 429 waits for eodata's
+  `x-ratelimit-reset` and does not count.
+- `src/lattice/`: the tool a build still starts from the extension's
+  directory (`LATTICE_BIN` overrides it), `blocks`; and, for lattice's
+  research history, `nlwin` and `s2/s2cube`. `make` builds them into
+  `ext/`.
 - `serve/`: the service, which `make serve` builds for.
 
 Lattice's method and research stay in the lattice repository, which
 builds this one. Keep its outputs equal to the tools they replace: the
-DEM, night stack and optical composite byte for byte, process polygons
+DEM, night stack, optical composite and radar stack byte for byte,
+process polygons
 to float tolerance, on cached views.
 Lattice's PLAN.md lists the readers still to move onto the host.
 
@@ -205,8 +212,8 @@ A restart drops the requests in flight.
   (`facilities`), and its answer is kept like the others, fresh for an
   hour. The unit must set `LATTICE_VIEWS` to a folder in its state
   directory, or views go to `serve/views`. A cold view reads several
-  hundred MB and runs `s1win` as a process of the unit, under its memory
-  limit. Not deployed yet.
+  hundred MB on the service's workers and runs `blocks` as a process of
+  the unit, under its memory limit. Not deployed yet.
 - `load.sh` puts a load on a service as aerial would: N visitors over a
   few views, each its blocks over aerial's windows. Run it against a test
   instance, never `dev.datadesk.eco`.

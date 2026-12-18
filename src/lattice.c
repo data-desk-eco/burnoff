@@ -3,7 +3,6 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <glob.h>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -17,6 +16,7 @@ extern char **environ;
 float *dem_read(int epsg, int x0, int ytop, int w, int h, const char **e);
 int night_read(const char *dir, const int *g);
 int optical_read(const char *dir, const int *g);
+int radar_read(const char *dir, const int *g);
 duckdb_state dem_register(duckdb_connection con);
 
 static const char *plan =
@@ -24,7 +24,7 @@ static const char *plan =
     ;
 
 typedef struct {
-  char bin[4096], dir[4096], err[512], env[3][4200], *grid[7], cell[5][16];
+  char bin[4096], dir[4096], err[512], env[2][4200], *grid[7], cell[5][16];
   duckdb_connection con;
 } view;
 
@@ -41,53 +41,30 @@ static char *at(view *j, const char *f) {
   return p[k];
 }
 
-static pid_t spawn(view *j, char **argv, const char *in, const char *out,
-                   int fd, const char *log) {
+static int tool(view *j, char **argv, const char *log) {
   static __thread char *env[4096];
   char tool[4200];
-  int n = 0;
-  for (int i = 0; i < 3; i++) env[n++] = j->env[i];
+  int n = 0, st;
+  for (int i = 0; i < 2; i++) env[n++] = j->env[i];
   for (char **e = environ; *e && n < 4095; e++) env[n++] = *e;
   env[n] = 0;
   snprintf(tool, sizeof tool, "%s/%s", j->bin, argv[0]);
   posix_spawn_file_actions_t io;
   posix_spawn_file_actions_init(&io);
-  if (in) posix_spawn_file_actions_addopen(&io, 0, at(j, in), O_RDONLY, 0);
-  if (out)
-    posix_spawn_file_actions_addopen(&io, 1, at(j, out),
-                                     O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  if (fd >= 0) posix_spawn_file_actions_adddup2(&io, fd, in ? 1 : 0);
   posix_spawn_file_actions_addopen(&io, 2, at(j, log),
                                    O_WRONLY | O_CREAT | O_APPEND, 0644);
   pid_t pid;
   if (posix_spawn(&pid, tool, &io, 0, argv, env)) pid = -1;
   posix_spawn_file_actions_destroy(&io);
-  return pid;
-}
-
-static int done(pid_t pid) {
-  int st;
   if (pid < 0) return 0;
   while (waitpid(pid, &st, 0) < 0)
     if (errno != EINTR) return 0;
   return WIFEXITED(st) && !WEXITSTATUS(st);
 }
 
-static int tool(view *j, char **argv, const char *in, const char *out,
-                const char *log) {
-  return done(spawn(j, argv, in, out, -1, log));
-}
-
 static long size(view *j, const char *f) {
   struct stat s;
   return stat(at(j, f), &s) ? 0 : s.st_size;
-}
-
-static void clear(view *j, const char *pattern) {
-  glob_t g;
-  if (!glob(at(j, pattern), 0, 0, &g))
-    for (size_t i = 0; i < g.gl_pathc; i++) unlink(g.gl_pathv[i]);
-  globfree(&g);
 }
 
 static int fail(view *j, const char *what) {
@@ -147,20 +124,6 @@ static int elevation(view *j) {
   return free(o), ok;
 }
 
-static int radar(view *j) {
-  char **g = j->grid + 1, *a[] = {"s1win", g[0], g[1], g[2], g[3], g[4],
-      at(j, "hell.f32"), 0}, *b[] = {"s1stat", g[3], g[4], j->dir, 0};
-  int p[2];
-  if (!size(j, "s1.tsv") || pipe(p)) return 0;
-  pid_t pa = spawn(j, a, "s1.tsv", 0, p[1], "s1.log");
-  close(p[1]);
-  pid_t pb = spawn(j, b, 0, 0, p[0], "s1.log");
-  close(p[0]);
-  int ok = done(pa) & done(pb);
-  clear(j, "*_[0-9]*.f32");
-  return ok && size(j, "vv.f32");
-}
-
 static int assemble(view *j, char *name) {
   char q[4600], *t = NULL;
   snprintf(q, sizeof q, "FROM lattice_assemble('%s', '%s/')", name, j->dir);
@@ -184,12 +147,13 @@ static int stages(view *j, char *name, double lon, double lat) {
            put(j, "process.geojson", none, sizeof none - 1);
   if (!lists(j, lon, lat, 5)) return 0;
   if (!size(j, "hell.f32") && !elevation(j)) return 0;
-  if (!size(j, "vv.f32") && !radar(j)) return fail(j, "radar");
+  if (!size(j, "vv.f32") && !(size(j, "s1.tsv") && radar_read(j->dir, g)))
+    return fail(j, "radar");
   if (!size(j, "lights_n.f32") && size(j, "nl.tsv")) night_read(j->dir, g);
   if (!size(j, "ndvi.f32") &&
       !(size(j, "scenes.json") && optical_read(j->dir, g)))
     return fail(j, "optical");
-  if (!tool(j, bl, 0, 0, "blocks.log")) return fail(j, "blocks");
+  if (!tool(j, bl, "blocks.log")) return fail(j, "blocks");
   return assemble(j, name);
 }
 
@@ -206,12 +170,8 @@ static void setup(view *j, char *name) {
   sscanf(name, "p%d_%d_%d_%d", v, v + 1, v + 2, v + 3), v[4] = v[3];
   for (int i = 0; i < 5; i++)
     snprintf(j->grid[i + 1] = j->cell[i], 16, "%d", v[i]);
-  time_t now = time(0);
-  struct tm t = *gmtime(&now);
   snprintf(j->env[0], 4200, "CSV=%s", at(j, "views.csv"));
-  snprintf(j->env[1], 4200, "SINCE=%d%02d%02d", t.tm_year + 1899,
-           t.tm_mon + 1, t.tm_mday);
-  snprintf(j->env[2], 4200, "VIEWS=%s", root());
+  snprintf(j->env[1], 4200, "VIEWS=%s", root());
   mkdir(root(), 0755), mkdir(j->dir, 0755);
 }
 
