@@ -416,7 +416,7 @@ int radar_read(const char *dir, const int *g) {
   float *o = S.o, *late = S.late;
   for (int i = 0; i < N; i++) {
     if (!o[4 * N + i]) o[i] = o[N + i] = o[2 * N + i] = o[3 * N + i] = NAN;
-    if (late[3 * N + i] < 2 || late[3 * N + i] != o[4 * N + i])
+    if (!late[3 * N + i] || late[3 * N + i] != o[4 * N + i])
       late[i] = late[N + i] = late[2 * N + i] = NAN;
   }
   if (ns) {

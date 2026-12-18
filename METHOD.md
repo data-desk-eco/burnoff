@@ -107,7 +107,7 @@ the lights cut follow from the view's own rasters.
 - Score = min(n(VV, −20, 2), n(VH, −27, −5)), Gaussian 0.9 px
 - Zero where the deviation is over 1.45× its land median (yards, ports,
   snow), unless both channels rise and the last twelve months are
-  stable on at least two orbits of 20 looks
+  stable on every orbit, each of 20 looks
 
 **Process areas (2.5 m):**
 
