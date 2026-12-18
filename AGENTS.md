@@ -149,8 +149,8 @@ grid:
   angle), `lights`, `lights_n`, `lights_se`, `swir_n`, `sdr`, `b02` to
   `b08`, as `LAYER.f32`. `seeds.csv` (`src,detail,n,lon,lat,col,row`).
 - Results: `process.geojson` (read by `lattice_process`), `grid.csv`,
-  `plants.geojson` (WGS 84; `id`, `plant`, `ha`, `angle`), `score.f32`,
-  `prob.f32`, and the logs `blocks.log`, `s1.log`.
+  `plants.geojson` (WGS 84; `id`, `plant`, `ha`, `angle`), `score.f32`
+  and the logs `blocks.log`, `s1.log`.
 
 On the data desk host, run a build as a bounded unit, never beside the
 service's memory: `sudo systemd-run --collect -p User=eouser -p

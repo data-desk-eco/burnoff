@@ -108,16 +108,15 @@ the lights cut follow from the view's own rasters.
 - Zero where the deviation is over 1.45× its land median (yards, ports,
   snow), unless both channels rise and the last twelve months are
   stable on at least two orbits of 20 looks
-- Steel nearby: the share of score > 0.48 under a 100 m Gaussian,
-  mapped to a probability of plant ground (Ras Laffan bins)
 
 **Process areas (2.5 m):**
 
 - Not vegetation (NDVI 0.4) or water; score > 0.45 joined to and within
-  25 m of score > 0.8; closed 12.5 m, holes under 0.3 ha filled, pieces
-  with a 15 m core kept
-- Kept if at least 0.5 ha, mean score 0.5, probability 0.5, solidity
-  0.35 and a seed within 2 km
+  25 m of score > 0.8; closed 12.5 m, holes under 0.3 ha filled, opened
+  15 m (links narrower than 30 m, such as pipe racks, are cut)
+- Kept if at least 1.5 ha and mean score 0.5. Seeds
+  choose the view, not the areas inside it; a hotspot joins a polygon
+  afterwards
 - Dropped where over half the bright ground under a 250 m Gaussian is
   vetoed (container yards, quays, laydown)
 
@@ -146,4 +145,7 @@ the lights cut follow from the view's own rasters.
 - The nearest polygon within 500 m (`facility_join`), or none
 
 **Known limits:** plants with no seed in the archive (new trains) are
-lost; one orbit lets town blocks in; snow and tundra give little.
+lost; one orbit lets town blocks in; snow and tundra give little; plants
+under about 5 ha are outlined in part or not at all, and the 1.5 ha
+floor drops most single tanks; steel roofs and
+tank walls near a plant can be outlined.

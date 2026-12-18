@@ -88,22 +88,8 @@ static R*props(int*l,int k){
   FOR(i,k)r[i].cx/=r[i].n,r[i].cy/=r[i].n;
   return r;}
 
-static int cmp(const void*a,const void*b){
-  const int*p=a,*q=b;return p[0]!=q[0]?p[0]-q[0]:p[1]-q[1];}
 static int cmpf(const void*a,const void*b){
   return(*(F*)a>*(F*)b)-(*(F*)a<*(F*)b);}
-static double hull(int(*p)[2],int n){
-  qsort(p,n,sizeof*p,cmp);int(*q)[2]=malloc(sizeof(int[2])*(2*n+2)),m=0;
-  FOR(s,2){int b=m;
-    for(int i=s?n-1:0;s?i>=0:i<n;i+=s?-1:1){
-      while(m>b+1&&(long)(q[m-1][0]-q[m-2][0])*(p[i][1]-q[m-2][1])-
-        (long)(q[m-1][1]-q[m-2][1])*(p[i][0]-q[m-2][0])<=0)m--;
-      q[m][0]=p[i][0];q[m++][1]=p[i][1];}
-    m--;}
-  double a=0;
-  FOR(i,m){int j=(i+1)%m;a+=(double)q[i][0]*q[j][1]-(double)q[j][0]*q[i][1];}
-  free(q);return fabs(a)/2;}
-
 static int peak(double*g,double*st){
   double s[90],m=0,t=0;int b=0;
   FOR(i,90){s[i]=0;for(int j=-8;j<9;j++)
@@ -222,20 +208,6 @@ static void add(int kind,int id,int plant,int th,double ha,int lit,char*g){
   ft=realloc(ft,(nf+1)*sizeof*ft);
   ft[nf++]=(Ft){kind,id,plant,th,lit,ha,g};}
 
-static int gate(B*G){
-  char p[512],ln[999];int r=P("GD",2000)/10,w=W+2*r,h=H+2*r;
-  snprintf(p,512,"%s/seeds.csv",dir);FILE*f=fopen(p,"r");
-  if(!f||!fgets(ln,999,f))return f?fclose(f),0:0;
-  B*m=N(B,(size_t)w*h);
-  while(fgets(ln,999,f)){
-    char*c=strrchr(ln,',');if(!c)continue;*c=0;
-    char*d=strrchr(ln,',');if(!d)continue;
-    int x=atof(d+1)+r+.5,y=atof(c+1)+r+.5;
-    if(x>=0&&x<w&&y>=0&&y<h)m[(size_t)y*w+x]=1;}
-  fclose(f);dil(m,w,h,r,0);
-  FOR(y,H)FOR(x,W)G[y*W+x]=m[(size_t)(y+r)*w+x+r];
-  free(m);return 1;}
-
 int main(int c,char**v){
   clock_t t0=clock();char ln[999],nm[99];
   FILE*f=fopen(getenv("CSV")?getenv("CSV"):"views.csv","r");
@@ -244,8 +216,8 @@ int main(int c,char**v){
     &X0,&Y0,&W,&H)==6&&!strcmp(nm,v[1]))break;else crs=0;
   fclose(f);if(!crs)return fprintf(stderr,"no view %s\n",v[1]),1;
   snprintf(dir,400,"%s/%s",getenv("VIEWS")?getenv("VIEWS"):"views",nm);
-  double CUT=P("CUT",.48),LO=P("LO",.45),HI=P("HI",.8),NDVI=P("NDVI",.4),
-    AMIN=P("AMIN",.5),SMIN=P("SMIN",.5),PMIN=P("PMIN",.5),SOL=P("SOL",.35),
+  double LO=P("LO",.45),HI=P("HI",.8),NDVI=P("NDVI",.4),
+    AMIN=P("AMIN",1.5),SMIN=P("SMIN",.5),
     LIT=P("LIT",.2),GS=P("GS",.75),
     SDK=P("SDK",1.45),FR=P("FR",.5),
     YARD=P("YARD",.5),HOLE=P("HOLE",.3),CELL=P("CELL",50)/2.5,
@@ -275,16 +247,6 @@ int main(int c,char**v){
   free(yb);
   free(av);free(ah);free(as);
   gauss(ys,W,H,.9,0);wr("score",ys);
-  FOR(i,n)pr[i]=ys[i]>CUT&&lf[i];
-  gauss(pr,W,H,10,0);
-  static const double cx[]={.01,.035,.075,.15,.25,.375,.525,.7,.9005},
-    pb[]={.05,.21,.24,.31,.47,.64,.73,.92,1};
-  FOR(i,n){
-    double x=pr[i],y=x<=cx[0]?pb[0]:1;
-    FOR(j,8)if(x>cx[j]&&x<=cx[j+1])
-      y=pb[j]+(pb[j+1]-pb[j])*(x-cx[j])/(cx[j+1]-cx[j]);
-    pr[i]=y*lf[i];}
-  wr("prob",pr);
   int*Lt=0;
   if(li){
     B*m=N(B,n);Lt=N(int,n);FOR(i,n)li[i]=li[i]==li[i]?li[i]:0;
@@ -302,7 +264,7 @@ int main(int c,char**v){
     FOR(i,n)if(s[Lt[i]]<300)Lt[i]=0;
     free(m);free(s);}
   w=4*W;h=4*H;size_t nn=(size_t)w*h;
-  F*Y=up(ys,1),*t,*Pz=up(pr,0);B*M=N(B,nn),*K=N(B,nn);int*l=N(int,nn),k;
+  F*Y=up(ys,1),*t;B*M=N(B,nn),*K=N(B,nn);int*l=N(int,nn),k;
   gauss(nd,W,H,1,0);t=up(nd,0);
   FOR(i,nn)M[i]=t[i]<=NDVI&&Y[i]>LO;
   free(t);t=up(lf,0);
@@ -318,28 +280,16 @@ int main(int c,char**v){
   FOR(i,nn)sz[l[i]]++;
   FOR(i,nn)if(K[i]&&sz[l[i]]<HOLE*1600)M[i]=1;
   free(sz);memcpy(K,M,nn);dil(K,w,h,OP,1);dil(K,w,h,OP,0);
-  k=lab(M,l,w,h,1);ok=N(B,k+1);
-  FOR(i,nn)if(K[i])ok[l[i]]=1;
-  FOR(i,nn)M[i]=M[i]&&ok[l[i]];
-  free(ok);dil(M,w,h,2,1);dil(M,w,h,2,0);k=lab(M,l,w,h,1);
-  R*rg=props(l,k);F*ms=N(F,k),*mp=N(F,k);ok=N(B,k+1);double why[7]={0};F*yf=N(F,k);
-  B*G=N(B,n),*gz=N(B,k+1);int GT=P("GATE",1);
-  if(GT&&!gate(G))return fprintf(stderr,"%s: missing seeds.csv\n",dir),1;
-  int(**hp)[2]=calloc(k+1,sizeof*hp);
-  FOR(i,k){hp[i]=malloc(sizeof(int[2])*4*(rg[i].y1-rg[i].y0));
-    FOR(j,rg[i].y1-rg[i].y0)hp[i][4*j][0]=w,hp[i][4*j+2][0]=0;}
+  memcpy(M,K,nn);dil(M,w,h,2,1);dil(M,w,h,2,0);k=lab(M,l,w,h,1);
+  R*rg=props(l,k);F*ms=N(F,k);ok=N(B,k+1);double why[4]={0};F*yf=N(F,k);
   FOR(y,h)FOR(x,w){size_t i=(size_t)y*w+x;int j=l[i];if(j--){
-    ms[j]=fmax(ms[j],Y[i]);mp[j]=fmax(mp[j],Pz[i]);
-    gz[j]|=G[(y/4)*W+x/4];yf[j]+=yd[(y/4)*W+x/4];
-    int(*p)[2]=hp[j]+4*(y-rg[j].y0);
-    p[0][0]=p[1][0]=MIN(p[0][0],x);p[2][0]=p[3][0]=MAX(p[2][0],x+1);
-    p[0][1]=p[2][1]=y;p[1][1]=p[3][1]=y+1;}}
+    ms[j]=fmax(ms[j],Y[i]);
+    yf[j]+=yd[(y/4)*W+x/4];}}
   FOR(i,k){
     double ha=rg[i].n/1600.;
-    int r=ha<AMIN?1:mp[i]<PMIN?2:ms[i]<SMIN?3:
-      rg[i].n/hull(hp[i],4*(rg[i].y1-rg[i].y0))<SOL?4:GT&&!gz[i]?5:yf[i]>YARD*rg[i].n?6:0;
-    why[r]+=ha;ok[i+1]=!r;free(hp[i]);}
-  free(hp);free(rg);free(ms);free(mp);free(Pz);free(G);free(gz);free(yf);free(yd);
+    int r=ha<AMIN?1:ms[i]<SMIN?2:yf[i]>YARD*rg[i].n?3:0;
+    why[r]+=ha;ok[i+1]=!r;}
+  free(rg);free(ms);free(yf);free(yd);
   F*g=N(F,nn);FOR(i,nn)g[i]=ok[l[i]];
   free(ok);gauss(g,w,h,2,0);
   FOR(i,nn)M[i]=g[i]>.5;
@@ -528,7 +478,7 @@ int main(int c,char**v){
   fprintf(f,"]}\n");fclose(f);
   fprintf(stderr,"%s: areas %d, bodies %d from %d rectangles, %.0f ha, "
     "light cuts %d, strong angles %d, dropped ha small "
-    "%.0f far %.0f weak %.0f ragged %.0f no gas %.0f yard %.0f, sd cut %.2f, %.1f s\n",nm,k,nid,
-    nrect,hab,ncut,ns,why[1],why[2],why[3],why[4],why[5],why[6],sv,
+    "%.0f weak %.0f yard %.0f, sd cut %.2f, %.1f s\n",nm,k,nid,
+    nrect,hab,ncut,ns,why[1],why[2],why[3],sv,
     (double)(clock()-t0)/CLOCKS_PER_SEC);
   return 0;}
