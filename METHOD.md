@@ -82,75 +82,35 @@ Method follows Caseiro et al. (2018, 2020)
 - Two hotspots from the same pass are never merged
 - No minimum number of nights
 
-## Facilities (lattice)
+## Facilities
 
 **Data:** Sentinel-1 GRD, Sentinel-2 L2A (eight clear dates), Landsat 8
-and 9 night scenes and the Copernicus DEM, on a 10 m UTM grid for each
-square view. A view west of easting 199,980 m takes the zone to the
-west, where its Sentinel-2 tiles are (Balhaf). One set of settings for
-every view, all in `src/lattice/blocks.c`; only the deviation veto and
-the lights cut follow from the view's own rasters.
+and 9 night scenes and the Copernicus DEM, on a 10 m grid
 
 **Views:**
 
-- A build takes a position and a width and reads no seeds. The archive
-  run (data-desk's `fetch/lattice`) builds only the 0.045° cells with a
-  seed within 2 km: a VIIRS Nightfire site (steel, coke, slag, cement,
-  coal, landfill and like classes left out), a Sentinel-2 flare or an oil
-  and gas methane plume (Carbon Mapper, IMEO, Google). This rule keeps
-  steel works, cities and ports out
+- Only 0.045° cells within 2 km of a known flare or methane plume are
+  built
 
 **Radar score:**
 
-- All relative orbits of the three years to the run date, 50 passes an
-  orbit, gamma0: mean VV and VH in dB, lowest over orbits; deviation of
-  VV, highest over orbits
-- Score = min(n(VV, −20, 2), n(VH, −27, −5)), Gaussian 0.9 px
-- Zero where the deviation is over 1.45× its land median (yards, ports,
-  snow), unless both channels rise and the last twelve months are
-  stable on every orbit, each of 20 looks
+- Three years of Sentinel-1 passes: bright, stable VV and VH score high
+- Unstable ground (yards, ports, snow) scores zero
 
-**Process areas (2.5 m):**
+**Process areas:**
 
-- Not vegetation (NDVI 0.4) or water; score > 0.45 joined to and within
-  25 m of score > 0.8; closed 12.5 m, holes under 0.3 ha filled, opened
-  15 m (links narrower than 30 m, such as pipe racks, are cut)
-- Kept if at least 1.5 ha and mean score 0.5. Seeds
-  choose the view, not the areas inside it; a hotspot joins a polygon
-  afterwards
-- Dropped where over half the bright ground under a 250 m Gaussian is
-  vetoed (container yards, quays, laydown)
-
-**Grid and rectangles:**
-
-- Grid angle: the peak of Sentinel-2 B08 gradient directions within
-  150 m, folded to 0–90°, pooled over areas within 300 m or sharing
-  lights; a pooled peak at least 1.3× the mean, unless a local peak as
-  strong on 15 ha or more differs by over 3°
-- Cells of 50 m at that angle, on when half full, at the offset with
-  fewest half cells; largest filled rectangle first, repeated
-- A body is a rectangle of 2 cells or more in a group of 4 or more
+- High score, not vegetation or water
+- Links narrower than 30 m (pipe racks) are cut
+- Must be 1.5 ha or larger
 
 **Plants:**
 
-- Bodies within 50 m join, as do bodies in one lit region; a body over
-  two lit regions is split
-- Lit: Landsat night pan mean (each scene less its median, coldest 40%
-  dropped), 60 m Gaussian, over the land median plus 4σ of its lower
-  half. No night scene (Balhaf), no lit regions
-- Catalogue outlines and points never enter the build. data-desk's
-  `facilities` model matches a polygon to a facility or makes it one
-- Each polygon has its provenance: `model` (`lattice-` and the
-  extension's version), `radar_from` and `radar_to` (the first and last
-  Sentinel-1 dates), `optical_dates` (the Sentinel-2 dates) and `drawn`
-  (the build date)
+- Areas are fitted with 50 m cells on the plant's own grid angle
+- Parts within 50 m, or lit by the same Landsat night lights, join
 
 **Facility of a hotspot:**
 
-- The nearest polygon within 500 m (`facility_join`), or none
+- The nearest polygon within 500 m, or none
 
-**Known limits:** plants with no seed in the archive (new trains) are
-lost; one orbit lets town blocks in; snow and tundra give little; plants
-under about 5 ha are outlined in part or not at all, and the 1.5 ha
-floor drops most single tanks; steel roofs and
-tank walls near a plant can be outlined.
+**Known limits:** plants with no flare or plume nearby are missed; plants
+under about 5 ha are outlined in part or not at all

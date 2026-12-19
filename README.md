@@ -2,7 +2,7 @@
 
 Hotspot detection for the Data Desk [Aerial](https://github.com/data-desk-eco/aerial)
 map: Sentinel-2 by day and Sentinel-3 by night, and the process areas of
-the facilities around them (lattice). Available as a hosted server and a
+the facilities around them. Available as a hosted server and a
 DuckDB extension. Both detectors read only the parts of the source
 imagery they need.
 
@@ -93,7 +93,7 @@ the flare.
 ### Facilities
 
 `facilities` returns one `facility` feature for each process polygon in
-the box, a union of 50 m cells on the plant's own grid (lattice; see
+the box, a union of 50 m cells on the plant's own grid (see
 [`METHOD.md`](METHOD.md)). Properties are
 `id`, `view`, `hectares`, `edge` (the polygon reaches the edge of its
 view), `overlap_ids` and the provenance: `model`, `radar_from`,
