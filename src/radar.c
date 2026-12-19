@@ -1,5 +1,5 @@
 #include "burnoff.h"
-#include "lattice/utm.h"
+#include "facility/utm.h"
 #include <dlfcn.h>
 
 enum { HDR = 65536, CAL = 49152, TRY = 3 };

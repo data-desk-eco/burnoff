@@ -1,5 +1,5 @@
 #include "burnoff.h"
-#include "lattice/grid.h"
+#include "facility/grid.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -29,7 +29,7 @@ typedef struct {
 } view;
 
 static const char *root(void) {
-  const char *r = getenv("LATTICE_VIEWS");
+  const char *r = getenv("FACILITY_VIEWS");
   return r && *r ? r : "views";
 }
 
@@ -101,9 +101,9 @@ static int lists(view *j, double lon, double lat) {
   char box[64], q[3][128], **g = j->grid + 1;
   const char *f[] = {"s1.tsv", "nl.tsv", "scenes.json"};
   snprintf(box, 64, "%.8f, %.8f, %s", lon, lat, g[3]);
-  snprintf(q[0], 128, "lattice_s1(%s)", box);
-  snprintf(q[1], 128, "lattice_nl(%s)", box);
-  snprintf(q[2], 128, "lattice_s2(%s, 'EPSG:%s', 8)", box, g[0]);
+  snprintf(q[0], 128, "facility_s1(%s)", box);
+  snprintf(q[1], 128, "facility_nl(%s)", box);
+  snprintf(q[2], 128, "facility_s2(%s, 'EPSG:%s', 8)", box, g[0]);
   for (int i = 0; i < 3; i++)
     if (!list(j, f[i], q[i])) return 0;
   return 1;
@@ -122,7 +122,7 @@ static int elevation(view *j) {
 
 static int assemble(view *j, char *name) {
   char q[4600], *t = NULL;
-  snprintf(q, sizeof q, "FROM lattice_assemble('%s', '%s/')", name, j->dir);
+  snprintf(q, sizeof q, "FROM facility_assemble('%s', '%s/')", name, j->dir);
   int ok = sql(j, q, &t) && t && put(j, "process.geojson", t, strlen(t));
   duckdb_free(t);
   return ok;
@@ -145,7 +145,7 @@ static int stages(view *j, char *name, double lon, double lat) {
 }
 
 static void setup(view *j, char *name) {
-  const char *bin = getenv("LATTICE_BIN");
+  const char *bin = getenv("FACILITY_BIN");
   int v[5];
   Dl_info d;
   dladdr((void *)setup, &d);
@@ -173,7 +173,7 @@ static int build(duckdb_connection con, char *name, char *line, double lon,
   pthread_mutex_lock(&one);
   int ok = sql(&j, plan, 0) && stages(&j, name, lon, lat);
   pthread_mutex_unlock(&one);
-  if (!ok) snprintf(err, 512, "%s", *j.err ? j.err : "lattice build failed");
+  if (!ok) snprintf(err, 512, "%s", *j.err ? j.err : "facility build failed");
   return ok;
 }
 
@@ -196,7 +196,7 @@ static void cells(duckdb_function_info f, duckdb_data_chunk in,
       duckdb_validity_set_row_invalid(duckdb_vector_get_validity(out), r);
     else if (!grid(p[0], p[1], p[2], name, line))
       return duckdb_scalar_function_set_error(
-          f, "Invalid lattice point or width (1-16 km)");
+          f, "Invalid facility point or width (1-16 km)");
     else {
       duckdb_vector_assign_string_element(a, r, name);
       if (why && !build(*link, name, line, p[0], p[1], err))
@@ -251,7 +251,7 @@ static int add_fn(duckdb_connection con, const char *name, int args,
   return ok;
 }
 
-duckdb_state lattice_register(duckdb_connection con, duckdb_database db) {
+duckdb_state facility_register(duckdb_connection con, duckdb_database db) {
   static duckdb_connection link;
   duckdb_logical_type s[] = {type(DUCKDB_TYPE_VARCHAR),
                              type(DUCKDB_TYPE_VARCHAR)};
@@ -259,11 +259,11 @@ duckdb_state lattice_register(duckdb_connection con, duckdb_database db) {
       s, (const char *[]){"view", "error"}, 2);
   duckdb_destroy_logical_type(&s[0]), duckdb_destroy_logical_type(&s[1]);
   int ok = duckdb_connect(db, &link) == DuckDBSuccess &&
-           add_fn(con, "lattice_grid", 3, DUCKDB_TYPE_DOUBLE,
+           add_fn(con, "facility_grid", 3, DUCKDB_TYPE_DOUBLE,
                   type(DUCKDB_TYPE_VARCHAR), cells, 0) &&
-           add_fn(con, "lattice_build", 3, DUCKDB_TYPE_DOUBLE, both, cells,
+           add_fn(con, "facility_build", 3, DUCKDB_TYPE_DOUBLE, both, cells,
                   &link) &&
-           add_fn(con, "lattice_read", 2, DUCKDB_TYPE_VARCHAR,
+           add_fn(con, "facility_read", 2, DUCKDB_TYPE_VARCHAR,
                   type(DUCKDB_TYPE_VARCHAR), reads, &link) &&
            dem_register(con) == DuckDBSuccess;
   return ok ? DuckDBSuccess : DuckDBError;

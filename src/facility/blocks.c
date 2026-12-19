@@ -715,9 +715,9 @@ typedef struct {
   double cos, sin, du, dv;
   int *count, *inside;
   double *sx, *sy;
-} lattice;
+} mesh;
 
-static void place_grid(lattice *L, const region *p, const int *labels,
+static void place_grid(mesh *L, const region *p, const int *labels,
                        int id) {
   int pad = 2 * set.cell, w = fine_cols, h = fine_rows;
   double cell = set.cell, a = p->grid * M_PI / 180;
@@ -761,13 +761,13 @@ static void place_grid(lattice *L, const region *p, const int *labels,
   }
 }
 
-static int lattice_cell(const lattice *L, int x, int y) {
+static int mesh_cell(const mesh *L, int x, int y) {
   int u = (int)floor((x * L->cos + y * L->sin) / set.cell + L->du) - L->u0;
   int v = (int)floor((y * L->cos - x * L->sin) / set.cell + L->dv) - L->v0;
   return u * L->nv + v;
 }
 
-static int split_by_lights(const lattice *L, const uint8_t *group_mask,
+static int split_by_lights(const mesh *L, const uint8_t *group_mask,
                            const int *lit, int *piece, int *lit_of, int *cuts) {
   int nu = L->nu, nv = L->nv, nc = nu * nv, npieces = 0, W = view.cols;
   int *group = NEW(int, nc), *next = NEW(int, nc);
@@ -833,7 +833,7 @@ static int split_by_lights(const lattice *L, const uint8_t *group_mask,
 
 static void build_bodies(const region *p, int id, const int *labels,
                          const int *lit, tally *t) {
-  lattice L;
+  mesh L;
   place_grid(&L, p, labels, id);
   int nu = L.nu, nv = L.nv, nc = nu * nv, nrects = 0, box[4];
   double cell = set.cell;
@@ -917,7 +917,7 @@ static void build_bodies(const region *p, int id, const int *labels,
               j % nv, east, north, p->grid, step);
   for (int y = 0; y < L.ch; y++)
     for (int x = 0; x < L.cw; x++) {
-      int j = body_id[lattice_cell(&L, x, y)];
+      int j = body_id[mesh_cell(&L, x, y)];
       int at = (y + L.y0) / SCALE * view.cols + (x + L.x0) / SCALE;
       if (j) t->body_at[at] = j;
     }

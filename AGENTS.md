@@ -1,7 +1,7 @@
 # burnoff
 
 The Data Desk hotspot detector, Sentinel-2 by day and Sentinel-3 by
-night, with lattice's facility boundaries: a DuckDB extension, and a
+night, with the facilities around them: a DuckDB extension, and a
 service on the jump host that runs it for the Aerial map
 (`~/Tools/aerial`). `README.md` documents the API and
 the extension; this file is for work on the code. `make test` checks
@@ -17,21 +17,21 @@ that the extension loads, offline.
 - `src/s3.c`: the Sentinel-3 SLSTR night detector and its result binding;
   it includes `src/h5.c` (the HDF5 reader).
 - `src/burnoff.sql`: macros run on load (`s2_scenes`, `s2_hotspots`,
-  `s3_scenes`, `s3_hotspots`, `s3_flares`, the `lattice_` reads,
+  `s3_scenes`, `s3_hotspots`, `s3_flares`, the `facility_` reads,
   `facilities`, `facility_join`).
-- `src/lattice.c`: `lattice_grid`, `lattice_build` and `lattice_read`; a
-  build's stages, on a second connection, one build at a time.
+- `src/facility.c`: `facility_grid`, `facility_build` and `facility_read`;
+  a build's stages, on a second connection, one build at a time.
   `src/build.sql` is its plan, run before each build: scene lists and
-  `lattice_assemble` (process polygons in spatial SQL, which replaced
-  lattice's GEOS `process`, with their provenance). A build reads no
-  seeds and no catalogue: data-desk's `fetch/lattice` chooses the views,
-  and its `facilities` model matches the polygons.
+  `facility_assemble` (process polygons in spatial SQL, with their
+  provenance). A build reads no seeds and no catalogue: the service's
+  `facilities.sh` chooses the views, and data-desk's `facilities` model
+  matches the polygons.
 - `src/dem.c`: `dem_window`, the elevation of a view on the host's
   workers (Copernicus DEM COG tiles and the EGM96 geoid). `src/night.c`:
   the Landsat night stack (`lights*.f32`, `swir_n.f32`), one band file a
   row on the workers. `src/optical.c`: the Sentinel-2 L2A composite
   (`b02`-`b08`, `ndvi`, `water`, `s2`), one date a row, from the 10 m
-  bands and SCL alone; it includes `src/lattice/s2/`'s `j2k.c` (which
+  bands and SCL alone; it includes `src/facility/s2/`'s `j2k.c` (which
   takes L2A's 64-pixel code-blocks) and `band.c` under other names, so
   burnoff's L1C decoder stays as it is. `src/radar.c`: the Sentinel-1
   stack (`vv`, `vh`, `sd`, `sdr`, `norb`, `lvv`, `lvh`, `lsd`), one date
@@ -40,8 +40,8 @@ that the extension loads, offline.
   no link to it. A read that fails 3 times is given up and its date read
   again once the orbit's other dates are done; a 429 waits for eodata's
   `x-ratelimit-reset` and does not count.
-- `src/lattice/`: the tool a build still starts from the extension's
-  directory (`LATTICE_BIN` overrides it), `blocks`; and, for lattice's
+- `src/facility/`: the tool a build still starts from the extension's
+  directory (`FACILITY_BIN` overrides it), `blocks`; and, for the
   research history, `nlwin` and `s2/s2cube`. `make` builds them into
   `ext/`.
 - `serve/`: the service, which `make serve` builds for.
@@ -49,15 +49,17 @@ that the extension loads, offline.
   rows of a view's `views.csv`) and `pair.py`, which draws a view's
   plants beside plain Esri imagery.
 
-Keep lattice's outputs equal to the tools they replaced: the DEM, night
-stack, optical composite and radar stack byte for byte, process polygons
-to float tolerance, on cached views. `METHOD.md` has the boundary
+Keep the facility build's outputs equal to the tools they replaced: the
+DEM, night stack, optical composite and radar stack byte for byte,
+process polygons to float tolerance, on cached views. `METHOD.md` has the boundary
 method, `REVIEW.md` the state of the visual review. Hand truth, scoring
-and the history research stay in the lattice repository.
+and the history research stay in the old research repository
+(`~/Tools/lattice`).
 
 Keep it a detector. Archive shapes and publishing belong to the
 data-desk ETL (`etl/fetch/burnoff`), which loads the extension that
 `make serve` builds on the box, so its runs detect as the service does.
+The export of the store (`export.sh`) is the exception.
 The extension uses the stable C API of DuckDB 1.2 (`C_STRUCT`), so one
 build loads on 1.2 to 2.0; `src/duckdb*.h` are 2.0.0's.
 
@@ -140,7 +142,7 @@ Anything else is an error.
 
 ## Facility views
 
-`lattice_build` writes one folder `$LATTICE_VIEWS/NAME/` a view, on one
+`facility_build` writes one folder `$FACILITY_VIEWS/NAME/` a view, on one
 grid:
 
 - `views.csv`: `name,crs,x0,ytop,w,h,lon,lat,note` (10 m cells; `x0`,
@@ -150,7 +152,7 @@ grid:
   deviation of VV), `norb`, `ndvi`, `water`, `s2` (the field for the
   angle), `lights`, `lights_n`, `lights_se`, `swir_n`, `sdr`, `b02` to
   `b08`, as `LAYER.f32`.
-- Results: `process.geojson` (read by `lattice_process`, each polygon
+- Results: `process.geojson` (read by `facility_process`, each polygon
   with `model`, `radar_from`, `radar_to`, `optical_dates` and `drawn`),
   `grid.csv`, `plants.geojson` (WGS 84; `id`, `plant`, `ha`, `angle`), `score.f32`
   and the logs `blocks.log`, `s1.log`.
@@ -175,7 +177,7 @@ negative result.
    Sentinel-2 L2A listing of its first view. The STAC query now asks
    only for the assets read (`ec81aae`) and caps a response at 32 MB
    (`bbe3a14`); a cold run on the host has not been recorded since.
-3. `src/lattice/s2/` keeps its own `j2k.c` and `band.c` for L2A's
+3. `src/facility/s2/` keeps its own `j2k.c` and `band.c` for L2A's
    64-pixel code-blocks, which burnoff's decoder refuses. Share one
    decoder once L1C stays exact.
 4. `blocks` is still a process: port it to a function over the view's
@@ -183,7 +185,8 @@ negative result.
 5. Move the S2 detector's band reads onto the same windows, then rename
    the extension and its service together.
 6. Fix or explain the review's known issues (`REVIEW.md`); freeze the
-   settings before opening the held set in lattice's `truth/`.
+   settings before opening the held set in the research repository's
+   `truth/`.
 7. Benchmark cold runs against one terminal's budget: ten minutes of one
    core, 5,000 requests, 50 MB kept. Make cache invalidation explicit
    across scene lists and versions.
@@ -264,10 +267,18 @@ A restart drops the requests in flight.
   store is seeded from the archive. S3 is not exported yet.
 - `facilities.sql` builds or reuses the views of a box of at most 0.1°
   (`facilities`), and its answer is kept like the others, fresh for an
-  hour. The unit must set `LATTICE_VIEWS` to a folder in its state
-  directory, or views go to `serve/views`. A cold view reads several
-  hundred MB on the service's workers and runs `blocks` as a process of
-  the unit, under its memory limit. Not deployed yet.
+  hour. The unit sets `FACILITY_VIEWS` to `views/` in its state
+  directory. A cold view reads several hundred MB on the service's
+  workers and runs `blocks` as a process of the unit, under its memory
+  limit. `facilities.sh`, by hand (`systemctl start burnoff@facilities`),
+  builds the views of `ext/facilities.txt`: each cell of
+  `facility-seeds.sql` in an area of `areas.csv` with an oil and gas
+  flare or plume within 2 km. `export.sql` merges the outlines of the
+  store's 8 km views into the archive's `data-desk/burnoff/facilities`:
+  an outline takes the id of the archive's that it overlaps by over half
+  of the smaller, else `FAC:` and the geohash of its centroid. Its first
+  rows are `data-desk/source/lattice`'s review outlines, with their
+  `LAT:` ids as `FAC:`.
 - `load.sh` puts a load on a service as aerial would: N visitors over a
   few views, each its blocks over aerial's windows. Run it against a test
   instance, never `dev.datadesk.eco`.

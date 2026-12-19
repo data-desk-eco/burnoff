@@ -159,11 +159,11 @@ group by all
 having max_temperature > t_min and passes > min_passes
 order by passes desc;
 
-create or replace macro lattice_path(x, y, km) as
-coalesce(nullif(getenv('LATTICE_VIEWS'), ''), 'views') || '/'
-  || lattice_grid(x, y, km) || '/';
+create or replace macro facility_path(x, y, km) as
+coalesce(nullif(getenv('FACILITY_VIEWS'), ''), 'views') || '/'
+  || facility_grid(x, y, km) || '/';
 
-create or replace macro lattice_parts(t) as list_transform(
+create or replace macro facility_parts(t) as list_transform(
   (t::json -> 'features')::json[], lambda f: {
     id: f -> 'properties' ->> 'id',
     hectares: (f -> 'properties' -> 'ha')::double,
@@ -178,56 +178,56 @@ create or replace macro lattice_parts(t) as list_transform(
     drawn: (f -> 'properties' ->> 'drawn')::date,
     geometry: ST_GeomFromGeoJSON(f -> 'geometry')});
 
-create or replace macro lattice_process(x, y, km := 8) as table
-from (select unnest(lattice_parts(lattice_read(lattice_grid(x, y, km),
+create or replace macro facility_process(x, y, km := 8) as table
+from (select unnest(facility_parts(facility_read(facility_grid(x, y, km),
                                                'process.geojson')),
                     recursive := true))
 order by id;
 
-create or replace macro lattice_plants(x, y, km := 8) as table
+create or replace macro facility_plants(x, y, km := 8) as table
 select (p ->> 'plant')::int plant, (p ->> 'id')::int body, p ->> 'kind' kind,
        (p ->> 'ha')::double ha, (p ->> 'angle')::double angle,
        ST_GeomFromGeoJSON(f -> 'geometry') geometry
 from (select f, f -> 'properties' p
-      from (select unnest((lattice_read(lattice_grid(x, y, km),
+      from (select unnest((facility_read(facility_grid(x, y, km),
                                         'plants.geojson')::json
                            -> 'features')::json[]) f));
 
-create or replace macro lattice_log(t, a, b) as
+create or replace macro facility_log(t, a, b) as
 coalesce(nullif(regexp_extract(t, a, 1), ''), regexp_extract(t, b, 1));
 
-create or replace macro lattice_cost(x, y, km := 8) as table
+create or replace macro facility_cost(x, y, km := 8) as table
 select parse_filename(filename, true) source,
-       lattice_log(content, '([0-9]+) requests', 'requests,([0-9]+)')::bigint
+       facility_log(content, '([0-9]+) requests', 'requests,([0-9]+)')::bigint
          as requests,
-       lattice_log(content, '([0-9.]+) MB', 'mb,([0-9.]+)')::double as mb,
-       lattice_log(content, '([0-9.]+) s,', 'seconds,([0-9.]+)')::double
+       facility_log(content, '([0-9.]+) MB', 'mb,([0-9.]+)')::double as mb,
+       facility_log(content, '([0-9.]+) s,', 'seconds,([0-9.]+)')::double
          as seconds,
        regexp_extract(content, '^[a-z]*,?([0-9]+)', 1)::bigint scenes
-from read_text(lattice_path(x, y, km) || '*.log')
+from read_text(facility_path(x, y, km) || '*.log')
 where regexp_matches(filename, '/(s1|nl|s2|night|swir)[.]log$');
 
-create or replace macro lattice_units(x, y, km := 8) as table
+create or replace macro facility_units(x, y, km := 8) as table
 select unit, plant, kind, ha, geom geometry
-from ST_Read(lattice_path(x, y, km) || 'units.geojson');
+from ST_Read(facility_path(x, y, km) || 'units.geojson');
 
-create or replace macro lattice_flares(x, y, km := 8) as table
+create or replace macro facility_flares(x, y, km := 8) as table
 select * exclude (geom), geom geometry
-from ST_Read(lattice_path(x, y, km) || 'flares.geojson');
+from ST_Read(facility_path(x, y, km) || 'flares.geojson');
 
-create or replace macro lattice_series(x, y, km := 8) as table
-from read_csv(lattice_path(x, y, km) || 'series.csv', header = true,
+create or replace macro facility_series(x, y, km := 8) as table
+from read_csv(facility_path(x, y, km) || 'series.csv', header = true,
   columns = {'unit': 'INTEGER', 'date': 'DATE', 'source': 'VARCHAR',
              'value': 'DOUBLE', 'n': 'INTEGER'});
 
-create or replace macro lattice_states(x, y, km := 8) as table
-from read_csv(lattice_path(x, y, km) || 'states.csv', header = true,
+create or replace macro facility_states(x, y, km := 8) as table
+from read_csv(facility_path(x, y, km) || 'states.csv', header = true,
   columns = {'unit': 'INTEGER', 'from': 'DATE', 'to': 'DATE',
              'state': 'VARCHAR', 'prior_hot': 'INTEGER', 'prior_n': 'INTEGER',
              'hot': 'INTEGER', 'n': 'INTEGER', 'matches': 'INTEGER',
              'windows': 'INTEGER', 'null_rate': 'DOUBLE'});
 
-create or replace macro lattice_tiles(w, s, e, n) as table
+create or replace macro facility_tiles(w, s, e, n) as table
 select i, j, (j + .5) * dx lon, ((i + .5) * .045)::double lat
 from (select unnest(range(floor(s / .045)::int, ceil(n / .045)::int)) i),
      lateral (select .045 / cos(radians((i + .5) * .045)) dx),
@@ -235,9 +235,9 @@ from (select unnest(range(floor(s / .045)::int, ceil(n / .045)::int)) i),
 
 create or replace macro facilities(w, s, e, n, km := 8) as table
 with t as materialized (
-  select *, lattice_build(lon, lat, km) b from lattice_tiles(w, s, e, n)),
+  select *, facility_build(lon, lat, km) b from facility_tiles(w, s, e, n)),
 p as (
-  select b.view, i, j, unnest(lattice_parts(lattice_read(b.view,
+  select b.view, i, j, unnest(facility_parts(facility_read(b.view,
                                                        'process.geojson'))) f
   from t where b.error is null or error(b.view || ': ' || b.error))
 select view, unnest(f)

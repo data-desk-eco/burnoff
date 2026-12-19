@@ -7,8 +7,8 @@
 #define j2k_spread l2a_spread
 #define j2k_tile l2a_tile
 #define j2k_window l2a_window
-#include "lattice/s2/j2k.c"
-#include "lattice/s2/band.c"
+#include "facility/s2/j2k.c"
+#include "facility/s2/band.c"
 
 #define FD(a, r) ((a) / (r) - ((a) % (r) < 0))
 

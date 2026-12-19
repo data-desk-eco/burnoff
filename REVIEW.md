@@ -1,6 +1,6 @@
 # Boundary review
 
-The state of the visual review of lattice's process outlines, for a
+The state of the visual review of the facility process outlines, for a
 reviewer with fresh eyes. The method is in `METHOD.md`.
 
 ## Results
@@ -47,7 +47,7 @@ is the site's `note` from the lists. Without an output path it writes
 - Barrow's long block north-west of the plant is a ground flare field: a
   true positive.
 - Sakhalin is complete.
-- Record each finding, confirmed or refuted, in lattice's
+- Record each finding, confirmed or refuted, in the research repository's
   `status/build.csv` (`time,item,state,note`).
 
 ## Known issues to verify or refute

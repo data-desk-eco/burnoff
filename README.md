@@ -98,8 +98,10 @@ the box, a union of 50 m cells on the plant's own grid (see
 `id`, `view`, `hectares`, `edge` (the polygon reaches the edge of its
 view), `overlap_ids` and the provenance: `model`, `radar_from`,
 `radar_to`, `optical_dates` and `drawn`. An area read for the first time
-takes several minutes for each 5 km cell. The archive keeps the polygons
-as `data-desk/source/lattice` and in `data-desk/facilities`.
+takes several minutes for each 5 km cell. Each hour the service copies
+the polygons of its views to the archive, as
+`data-desk/burnoff/facilities` with stable `FAC:` ids, and data-desk joins
+them to `data-desk/facilities`.
 
 The service runs beside Copernicus eodata in CloudFerro's WAW3-2 region.
 The service SQL is in [`serve/`](serve/), and `make serve` builds what it
@@ -196,14 +198,14 @@ the nights seen by VIIRS Nightfire at 2–3 MW, and few below 1 MW.
 | --- | --- |
 | `facilities(w, s, e, n, km := 8)` | One row per process polygon in a lon/lat box: `view`, `id`, `hectares`, `lat`, `lon`, `edge`, `overlap_ids`, `model`, `radar_from`, `radar_to`, `optical_dates`, `drawn`, `geometry` |
 | `facility_join(points, polygons, d := 500)` | Each row of the table `points` (with `lon` and `lat`) and `facility`, its nearest polygon of the table `polygons` within `d` metres (`distance_m` is 0 inside) |
-| `lattice_build(lon, lat, km)` | Builds one square view (1–16 km) and gives its `view` and `error` |
-| `lattice_process(lon, lat, km := 8)` | The polygons of a built view |
+| `facility_build(lon, lat, km)` | Builds one square view (1–16 km) and gives its `view` and `error` |
+| `facility_process(lon, lat, km := 8)` | The polygons of a built view |
 | `dem_window(epsg, x0, ytop, w, h)` | Copernicus DEM heights above the ellipsoid on a 10 m UTM grid, as a little-endian `float32` BLOB of `h` rows of `w` |
 
 `facilities` covers the box with views on a fixed 0.045° grid (about
 5 km), each 8 km wide, builds or reuses each, and keeps each polygon in
 the view whose cell holds its centroid. Every cell is built: choose the
-box. Views are kept in `LATTICE_VIEWS` (default
+box. Views are kept in `FACILITY_VIEWS` (default
 `views/` in the working directory), so a second query of the same area
 reads nothing again. To attach hotspots to their facilities:
 
@@ -228,7 +230,7 @@ Requires a C compiler, `pkg-config`, libcurl and zlib
 needs libzstd at run time (`libzstd1`, or Homebrew's `zstd`).
 
 ```sh
-make              # ext/burnoff.duckdb_extension and the lattice tools
+make              # ext/burnoff.duckdb_extension and the facility tools
 make test         # loads the extension and runs offline checks
 make install      # makes LOAD burnoff work from any directory
 ```

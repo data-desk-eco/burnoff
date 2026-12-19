@@ -1,5 +1,5 @@
 #include "burnoff.h"
-#include "lattice/utm.h"
+#include "facility/utm.h"
 #include <zlib.h>
 
 enum { HDR = 49152, G = 16, BATCH = 32 };

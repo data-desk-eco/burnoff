@@ -1,23 +1,23 @@
 INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial;
 SET TimeZone = 'UTC';
-CREATE OR REPLACE TEMP MACRO lattice_box(lon, lat, w, k) AS printf(
+CREATE OR REPLACE TEMP MACRO facility_box(lon, lat, w, k) AS printf(
   '%f,%f,%f,%f',
   lon - w * k / 111320 / cos(radians(lat)), lat - w * k / 111320,
   lon + w * k / 111320 / cos(radians(lat)), lat + w * k / 111320);
-CREATE OR REPLACE TEMP MACRO lattice_stac(c, box, y0, y1, fields) AS TABLE
+CREATE OR REPLACE TEMP MACRO facility_stac(c, box, y0, y1, fields) AS TABLE
   SELECT unnest(features) f FROM read_json(list_transform(range(y0, y1 + 1),
     lambda y: 'https://stac.dataspace.copernicus.eu/v1/search?collections=' || c
       || '&bbox=' || box || '&datetime=' || y || '-01-01T00:00:00Z/' || y
       || '-12-31T23:59:59Z&limit=1000&fields=' || fields),
     union_by_name := true, maximum_object_size := 33554432);
 
-CREATE OR REPLACE TEMP MACRO lattice_s1(lon, lat, w) AS TABLE
+CREATE OR REPLACE TEMP MACRO facility_s1(lon, lat, w) AS TABLE
   WITH s AS (
     SELECT DISTINCT p['sat:relative_orbit'] o, p.datetime t,
       strftime(p.datetime, '%Y%m%d') d, a.vv.href vv, a.vh.href vh,
       a['schema-calibration-vv'].href cal
-    FROM (SELECT f.id, f.properties p, f.assets a FROM lattice_stac(
-      'sentinel-1-grd', lattice_box(lon, lat, w, 5), year(current_date) - 3,
+    FROM (SELECT f.id, f.properties p, f.assets a FROM facility_stac(
+      'sentinel-1-grd', facility_box(lon, lat, w, 5), year(current_date) - 3,
       year(current_date),
       'id,properties.sat:relative_orbit,properties.datetime,assets.vv.href,'
       || 'assets.vh.href,assets.schema-calibration-vv.href'))
@@ -28,19 +28,19 @@ CREATE OR REPLACE TEMP MACRO lattice_s1(lon, lat, w) AS TABLE
     SELECT *, max(i) OVER (PARTITION BY o) n FROM r)
   WHERE (i - 1) % greatest(n // 50, 1) = 0 ORDER BY o, t;
 
-CREATE OR REPLACE TEMP MACRO lattice_nl(lon, lat, w) AS TABLE
+CREATE OR REPLACE TEMP MACRO facility_nl(lon, lat, w) AS TABLE
   SELECT DISTINCT f.id || chr(9) || regexp_replace(f.assets.B8.href,
     '_B8[.]TIF$', '') line
-  FROM lattice_stac('landsat-c2-l1-oli-tirs', lattice_box(lon, lat, w, 5),
+  FROM facility_stac('landsat-c2-l1-oli-tirs', facility_box(lon, lat, w, 5),
     2013, year(current_date), 'id,properties.view:sun_elevation,assets.B8.href')
   WHERE f.properties['view:sun_elevation'] < 0
     AND regexp_matches(f.id, '^LC0[89]')
   ORDER BY line;
 
-CREATE OR REPLACE TEMP MACRO lattice_bands() AS ['B02_10m', 'B03_10m',
+CREATE OR REPLACE TEMP MACRO facility_bands() AS ['B02_10m', 'B03_10m',
   'B04_10m', 'B08_10m', 'B05_20m', 'B06_20m', 'B07_20m', 'B8A_20m',
   'B11_20m', 'B12_20m', 'SCL_20m'];
-CREATE OR REPLACE TEMP MACRO lattice_s2(lon, lat, w, crs, n) AS TABLE
+CREATE OR REPLACE TEMP MACRO facility_s2(lon, lat, w, crs, n) AS TABLE
   WITH f AS (
     SELECT f.id, strftime(f.properties.datetime, '%Y-%m-%d') d,
       f.properties['eo:cloud_cover']
@@ -52,15 +52,15 @@ CREATE OR REPLACE TEMP MACRO lattice_s2(lon, lat, w, crs, n) AS TABLE
       '{"date": "' || d || '", "baseline": "'
       || regexp_replace(f.id, '.*_N(..)(..)_.*', '\1.\2') || '", "bbox": ['
       || array_to_string(f.assets.B02_10m['proj:bbox'], ', ')
-      || '], "href": {' || array_to_string(list_transform(lattice_bands(),
+      || '], "href": {' || array_to_string(list_transform(facility_bands(),
         lambda b: '"' || b || '": "' || (to_json(f.assets)->b->>'href')
         || '"'), ', ') || '}}' p
-    FROM lattice_stac('sentinel-2-l2a', lattice_box(lon, lat, w, 4.9),
+    FROM facility_stac('sentinel-2-l2a', facility_box(lon, lat, w, 4.9),
       year(current_date) - 1, year(current_date),
       'id,geometry,properties.datetime,properties.eo:cloud_cover,'
       || 'properties.eo:snow_cover,assets.B02_10m.proj:bbox,'
       || 'assets.B02_10m.proj:code,' || array_to_string(list_transform(
-        lattice_bands(), lambda b: 'assets.' || b || '.href'), ','))
+        facility_bands(), lambda b: 'assets.' || b || '.href'), ','))
     WHERE f.assets.B02_10m['proj:code'] = crs),
   g AS (
     SELECT d, avg(c) c, string_agg(p, ',' ORDER BY id) p,
@@ -70,7 +70,7 @@ CREATE OR REPLACE TEMP MACRO lattice_s2(lon, lat, w, crs, n) AS TABLE
     || ']' line
   FROM (FROM g WHERE a = (SELECT max(a) FROM g) ORDER BY c, d LIMIT n);
 
-CREATE OR REPLACE TEMP MACRO lattice_assemble(vn, d) AS TABLE
+CREATE OR REPLACE TEMP MACRO facility_assemble(vn, d) AS TABLE
   WITH v AS (
     SELECT crs, x0, ytop, w, h FROM read_csv(d || 'views.csv', header := true)
     WHERE name = vn),
@@ -117,7 +117,7 @@ CREATE OR REPLACE TEMP MACRO lattice_assemble(vn, d) AS TABLE
     FROM (SELECT unnest(content::JSON::JSON[]) x
       FROM read_text(d || 'scenes.json'))),
   e AS (
-    SELECT 'lattice-' || extension_version model FROM duckdb_extensions()
+    SELECT 'facilities-' || extension_version model FROM duckdb_extensions()
     WHERE extension_name = 'burnoff')
   SELECT '{"type":"FeatureCollection","features":[' || coalesce(string_agg(
       json_object('type', 'Feature', 'properties', json_object(

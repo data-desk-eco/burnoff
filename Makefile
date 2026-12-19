@@ -1,13 +1,13 @@
 # DuckDB's stable C API (1.2+), libcurl and zlib. The detectors compile
 # separately, each with what it alone reads through: S2 the JPEG 2000
 # decoder (src/j2k.c) and band files (src/band.c), S3 HDF5 (src/h5.c).
-# Lattice's boundary build (src/lattice.c) starts the tools in src/lattice/,
+# The facility build (src/facility.c) starts the tools in src/facility/,
 # built beside the extension.
 PKGS = libcurl
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 CFLAGS += $(shell pkg-config --cflags $(PKGS))
 LDLIBS = $(shell pkg-config --libs $(PKGS)) -lz -lpthread -lm
-SRC = src/burnoff.c src/mem.c src/s2.c src/s3.c src/lattice.c src/dem.c \
+SRC = src/burnoff.c src/mem.c src/s2.c src/s3.c src/facility.c src/dem.c \
       src/night.c src/optical.c src/radar.c
 PLATFORM ?= $(shell uname -sm | awk '{ \
 	os = $$1 == "Darwin" ? "osx" : tolower($$1); \
@@ -18,9 +18,9 @@ E = ext/burnoff.duckdb_extension
 HOST = src/burnoff.h src/burnoff.c src/mem.c
 S2 = $(HOST) src/s2.c src/band.c src/j2k.c
 S3 = $(HOST) src/s3.c src/h5.c
-L = src/lattice.c src/dem.c src/night.c src/optical.c src/radar.c \
-    src/lattice/grid.h \
-    src/lattice/utm.h src/lattice/s2/j2k.c src/lattice/s2/band.c
+L = src/facility.c src/dem.c src/night.c src/optical.c src/radar.c \
+    src/facility/grid.h \
+    src/facility/utm.h src/facility/s2/j2k.c src/facility/s2/band.c
 T = $(patsubst %,ext/%,blocks nlwin s2cube)
 
 all: $(E) $(T)
@@ -39,15 +39,15 @@ $(E): $(S2) $(S3) $(L) src/duckdb.h src/duckdb_extension.h ext/burnoff.sql.h \
 	  head -c 256 /dev/zero; } > $@+
 	rm ext/burnoff.so && mv $@+ $@
 
-# the macros, run on load, and lattice's build plan: each line a c string
+# the macros, run on load, and the facility build plan: each line a c string
 ext/%.sql.h: src/%.sql
 	@mkdir -p ext
 	sed 's/\\/\\\\/g; s/"/\\"/g; s/.*/"&\\n"/' $< > $@
 
-ext/%: src/lattice/%.c src/lattice/s3.h src/lattice/utm.h
+ext/%: src/facility/%.c src/facility/s3.h src/facility/utm.h
 	@mkdir -p ext
 	$(CC) $(CFLAGS) -std=c11 $< -o $@ $(LDLIBS)
-ext/s2cube: src/lattice/s2/s2cube.c $(wildcard src/lattice/s2/*.c)
+ext/s2cube: src/facility/s2/s2cube.c $(wildcard src/facility/s2/*.c)
 	@mkdir -p ext
 	$(CC) $(CFLAGS) -std=gnu11 -O3 -w $< -o $@ $(LDLIBS)
 
@@ -79,14 +79,14 @@ test: $(E)
 	printf '{"features":[{"properties":{"id":"%s/1/1","ha":1.2},%s}]}' $$v \
 	  '"geometry":{"type":"Polygon","coordinates":[[[59.41,22.655],[59.411,'\
 	'22.655],[59.411,22.656],[59.41,22.656],[59.41,22.655]]]}' \
-	  > $$d/$$v/process.geojson && LATTICE_VIEWS=$$d duckdb -unsigned -c \
+	  > $$d/$$v/process.geojson && FACILITY_VIEWS=$$d duckdb -unsigned -c \
 	  "load spatial; load '$(CURDIR)/$(E)'; \
-	  create table f as from lattice_process(59.41, 22.655, 4); \
+	  create table f as from facility_process(59.41, 22.655, 4); \
 	  create table p as from (values (59.4105, 22.6555), (59.4105, 22.6585), \
 	    (59.43, 22.66)) t(lon, lat); select \
-	  if(lattice_grid(59.41, 22.655, 4) = '$$v' and lattice_grid(null, 0, 4) \
-	    is null and lattice_read('..', 'x') is null, 'views', error('grid')), \
-	  if((select count(*) from lattice_tiles(18, 34, 18.1, 34.05)) = 6, \
+	  if(facility_grid(59.41, 22.655, 4) = '$$v' and facility_grid(null, 0, 4) \
+	    is null and facility_read('..', 'x') is null, 'views', error('grid')), \
+	  if((select count(*) from facility_tiles(18, 34, 18.1, 34.05)) = 6, \
 	    'tiles', error('tiles')), \
 	  if((select list(facility.distance_m) from facility_join('p', 'f')) \
 	    = [0, 276.9, null] and (select hectares from f) = 1.2, \
@@ -101,9 +101,10 @@ install: $(E) $(T)
 # what the service runs from this checkout (data-desk's burnoff.service, at
 # each start): the extension; the detectors' digests, which mark what made
 # a cell (schema.sql's v): s2's of its sources, s3's of its own; bulk.sh's
-# seeds; and the box's duckdb, which must be 2.0, for quack, with the
-# extensions server.sql loads. a second run builds nothing
-serve: $(E) $(T) ext/env ext/seeds.txt
+# seeds and facilities.sh's views; and the box's duckdb, which must be 2.0,
+# for quack, with the extensions server.sql loads. a second run builds
+# nothing
+serve: $(E) $(T) ext/env ext/seeds.txt ext/facilities.txt
 	@[ "$$(duckdb --version | cut -d' ' -f1)" = v2.0.0 ] || \
 	  { echo "burnoff serves on duckdb v2.0.0, not $$(duckdb --version)"; \
 	    exit 1; } >&2
@@ -117,6 +118,10 @@ ext/env: $(S2) $(S3)
 ext/seeds.txt: serve/seeds.sql
 	@mkdir -p ext
 	duckdb < $< > $@
+
+ext/facilities.txt: serve/facility-seeds.sql serve/areas.csv
+	@mkdir -p ext
+	cd serve && duckdb < facility-seeds.sql > ../$@
 
 clean:
 	rm -rf ext

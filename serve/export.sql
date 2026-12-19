@@ -90,3 +90,65 @@ SELECT * EXCLUDE (datetime, date, tile, px, saturated, geometry),
        saturated::INTEGER AS saturated, to_json(px)::VARCHAR AS px
 FROM arc('detections') WHERE getvariable('seed');
 COMMIT;
+
+-- the facility outlines of the store's 8 km views (fv, each at its 0.045°
+-- cell k, an outline kept by the view whose cell holds its centroid) merged
+-- into the archive's (arc/facilities), the record, as the cells are: the
+-- archive's outlines less those of the views' cells and those an outline
+-- of the views overlaps by over half of the smaller, whose id it takes;
+-- else its id is FAC: and the geohash of its centroid. the first rows are
+-- data-desk/source/lattice's, the review views of 18 december 2026
+CREATE OR REPLACE MACRO cellof(lat, lon) AS [floor(lat / .045)::INT,
+  floor(lon / (.045 / cos(radians((floor(lat / .045) + .5) * .045))))::INT];
+CREATE OR REPLACE MACRO geohash(lat, lon) AS array_to_string(
+  list_transform(range(9), lambda c: substr(
+    '0123456789bcdefghjkmnpqrstuvwxyz', 1 + list_sum(list_transform(range(5),
+      lambda b: if((5 * c + b) % 2 = 0,
+        floor((lon + 180) / 360 * 8388608)::BIGINT >> (22 - (5 * c + b) // 2),
+        floor((lat + 90) / 180 * 4194304)::BIGINT >> (21 - (5 * c + b) // 2))
+      & 1 << (4 - b)))::INT, 1)), '');
+CREATE OR REPLACE TEMP TABLE fv AS
+SELECT view, cellof(ST_Y(c), ST_X(c)) AS k
+FROM (SELECT parse_filename(parse_dirpath(file)) AS view
+      FROM glob(coalesce(nullif(getenv('FACILITY_VIEWS'), ''), 'views')
+                || '/*/process.geojson')),
+     LATERAL (SELECT string_split(view[2:], '_') AS p),
+     LATERAL (SELECT ST_Transform(ST_Point(p[2]::INT + 5 * p[4]::INT,
+       p[3]::INT - 5 * p[4]::INT), 'EPSG:' || p[1], 'EPSG:4326',
+       always_xy := true) AS c)
+WHERE p[4] = '800';
+CREATE OR REPLACE TEMP TABLE fs AS
+SELECT view || '#' || f.id AS key, view, unnest(f) FROM
+  (SELECT view, k, unnest(facility_parts(facility_read(view,
+     'process.geojson'))) AS f FROM fv)
+WHERE cellof(f.lat, f.lon) = k;
+SET VARIABLE fa = coalesce((SELECT list(file) FROM glob(getvariable('arc')
+  || '/facilities/*.parquet')),
+  ['s3://data-desk-archive/data-desk/source/lattice.parquet']);
+CREATE OR REPLACE TEMP TABLE fa AS
+SELECT replace(id, 'LAT:', 'FAC:') AS id, view, hectares, lat, lon, edge,
+       replace(model, 'lattice-', 'facilities-') AS model, radar_from,
+       radar_to, optical_dates, drawn, geometry
+FROM read_parquet(getvariable('fa'));
+CREATE OR REPLACE TEMP TABLE fm AS
+SELECT s.key, arg_max(a.id, x) AS aid, max(x) AS o
+FROM fs s JOIN fa a ON ST_Intersects(s.geometry, a.geometry),
+     LATERAL (SELECT ST_Area(ST_Intersection(s.geometry, a.geometry)) AS x)
+WHERE x > .5 * least(ST_Area(s.geometry), ST_Area(a.geometry))
+GROUP BY s.key
+QUALIFY row_number() OVER (PARTITION BY aid ORDER BY o DESC, s.key) = 1;
+CREATE OR REPLACE TEMP TABLE fo AS
+FROM fa WHERE cellof(lat, lon) NOT IN (SELECT k FROM fv)
+  AND id NOT IN (SELECT aid FROM fm)
+UNION ALL BY NAME
+SELECT coalesce(aid, 'FAC:' || g || if(n > 1, ':' || n, '')) AS id,
+       * EXCLUDE (key, id, overlap_ids, aid, o, g, n)
+FROM (SELECT *, geohash(lat, lon) AS g, row_number() OVER (PARTITION BY
+        aid IS NULL, geohash(lat, lon) ORDER BY key) AS n
+      FROM fs LEFT JOIN fm USING (key));
+SELECT error('export: ' || count(*) || ' facility ids twice')
+FROM (SELECT id FROM fo GROUP BY id HAVING count(*) > 1) HAVING count(*) > 0;
+COPY (SELECT *, h3_latlng_to_cell_string(lat, lon, 1) AS cell FROM fo
+      ORDER BY cell, id)
+TO (getvariable('arc') || '/facilities/data.parquet') (FORMAT parquet,
+  COMPRESSION zstd);
