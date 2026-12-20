@@ -273,10 +273,7 @@ A restart drops the requests in flight.
   limit. `facilities.sh`, by hand (`systemctl start burnoff@facilities`),
   builds the views of `ext/facilities.txt`: each cell of
   `facility-seeds.sql` in an area of `areas.csv` with an oil and gas
-  flare or plume within 2 km. `export.sh` also mirrors the rasters of
-  each whole view (`views.csv`, `vv.f32`, `lights.f32`) to the raw run
-  `data-desk/burnoff-views/run=mirror`, for the facilities page's chips.
-  `export.sql` merges the outlines of the
+  flare or plume within 2 km. `export.sql` merges the outlines of the
   store's 8 km views into the archive's `data-desk/burnoff/facilities`:
   an outline takes the id of the archive's that it overlaps by over half
   of the smaller, else `FAC:` and the geohash of its centroid. Its first
