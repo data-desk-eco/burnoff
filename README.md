@@ -76,7 +76,10 @@ Both `*_hotspots` queries return a GeoJSON feature collection with
 Both `*_sites` queries group stored detections into point features.
 Sites are built from all stored dates; the requested dates select their
 observations. Properties include `id`, `looks` (`[[date, cloud], …]`),
-`detections` and `detection_count`.
+`detections` and `detection_count`. An S2 site also carries the archive's
+facility within 150 m: `facility_id` (`null` where none), `rule`
+(`inside` or `near`) and `metres` to the outline, the attribution rule of
+`data-desk/source/facility_detections`.
 
 | | S2 | S3 |
 | --- | --- | --- |

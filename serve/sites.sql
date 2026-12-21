@@ -10,7 +10,10 @@
 -- dates come. the box's sites with a detection in the window: looks,
 -- [[date, cloud], …], the obscured share of the 640 m square under the
 -- site, its clearest scene a date; and each date's brightest detection,
--- its pixels as [b12, lon, lat × 4 corners]. measured on the archive's
+-- its pixels as [b12, lon, lat × 4 corners]. each site also carries the
+-- archive's facility within 150 m, by the rule of
+-- data-desk/source/facility_detections, whose kind test a sentinel-2 flare
+-- always passes: the nearest outline, 0 m inside. measured on the archive's
 -- detections (AGENTS.md)
 CREATE OR REPLACE TEMP TABLE pb AS
 SELECT cm(lon, lat) AS c, pix(cm(lon, lat)) AS p,
@@ -46,6 +49,19 @@ FROM (SELECT s, ST_Transform(ST_Point(round(sum(c.x) / count(*) / 4000) * 40,
       FROM pb JOIN nds USING (p) GROUP BY s)
 WHERE ST_X(q) BETWEEN getvariable('w') AND getvariable('e')
   AND ST_Y(q) BETWEEN getvariable('s') AND getvariable('n');
+-- each site's facility: the archive's outlines in the box padded 150 m,
+-- one row a site with a facility within reach
+CREATE OR REPLACE TEMP TABLE fac AS
+SELECT id, geometry FROM read_parquet('https://s3.WAW3-2.cloudferro.com/'
+  || 'data-desk-archive/data-desk/facilities/data.parquet')
+WHERE xmin <= getvariable('e') + .002 AND xmax >= getvariable('w') - .002
+  AND ymin <= getvariable('n') + .002 AND ymax >= getvariable('s') - .002;
+CREATE OR REPLACE TEMP TABLE fa AS
+SELECT s, facility.id AS facility_id,
+       if(facility.id IS NULL, NULL,
+          if(facility.distance_m = 0, 'inside', 'near')) AS rule,
+       ceil(facility.distance_m)::INT AS metres
+FROM facility_join('st', 'fac', 150);
 CREATE OR REPLACE TEMP TABLE hs AS
 SELECT h.* EXCLUDE (p), nds.s AS t
 FROM (SELECT *, pix(cm(lon, lat)) AS p FROM spots) h JOIN nds USING (p)
@@ -79,7 +95,9 @@ FROM (SELECT json_object('type', 'Feature', 'geometry', json_object('type',
         'id', st.id,
         'looks', (SELECT coalesce(list(json_array(date, cloud) ORDER BY date),
                    []) FROM lk WHERE lk.t = st.s),
-        'detections', d.ds, 'detection_count', len(d.ds)))::VARCHAR AS f
+        'detections', d.ds, 'detection_count', len(d.ds),
+        'facility_id', fa.facility_id, 'rule', fa.rule, 'metres',
+        fa.metres))::VARCHAR AS f
       FROM st JOIN (SELECT t, list(json_object('date', date, 'scene',
               scene, 'lon', lon, 'lat', lat, 'max_b12', max_b12, 'avg_b12',
               avg_b12, 'peak_b11', peak_b11, 'ratio', if(isinf(ratio), 1e308,
@@ -92,4 +110,5 @@ FROM (SELECT json_object('type', 'Feature', 'geometry', json_object('type',
               ORDER BY date) AS ds
             FROM (FROM hs QUALIFY row_number() OVER (PARTITION BY t, date
                                 ORDER BY max_b12 DESC, scene) = 1)
-            GROUP BY t) d ON d.t = st.s);
+            GROUP BY t) d ON d.t = st.s
+      LEFT JOIN fa ON fa.s = st.s);

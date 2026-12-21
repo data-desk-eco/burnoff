@@ -249,7 +249,13 @@ A restart drops the requests in flight.
   apart) and names a site by its mean place rounded to 40 m, so a site
   and its id depend on the store alone. Keep its sums integer (whole
   cm). `s3sites.sql` is the same at 750 m links, 250 m ids. Both use
-  `api.sql`'s `linked` macro for constrained single linkage.
+  `api.sql`'s `linked` macro for constrained single linkage. `sites.sql`
+  also reads the archive's `facilities` outlines in the box and gives
+  each site its facility by the rule of
+  `data-desk/source/facility_detections` (`facility_join`, 150 m), which
+  a sentinel-2 flare passes whatever its kind. Aerial's map draws the
+  outline of a site that has one. `s3sites.sql` attributes nothing: the
+  archive holds no sentinel-3 detection.
 - The store (`store.duckdb`, `schema.sql`) is in the unit's state
   directory, `/var/lib/data-desk/burnoff` on the data volume, and is a
   cache of eodata. It has no keys: concurrent appends of one key conflict in
